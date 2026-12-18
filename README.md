@@ -2,6 +2,28 @@
 
 A Model Context Protocol (MCP) server that enables AI assistants like Claude to interact with KiCAD for PCB design automation. Built on the MCP 2025-06-18 specification, this server provides comprehensive tool schemas and real-time project state access for intelligent PCB design workflows.
 
+> ## About this fork
+>
+> This is a modified copy of
+> [mixelpixx/KiCAD-MCP-Server](https://github.com/mixelpixx/KiCAD-MCP-Server),
+> based on v2.10.0 plus later fixes from its `main` branch, for **KiCad 10 on Ubuntu**. It adds:
+>
+> - **Whole-board routing:** `route_board`, a built-in router in C (no Java), and
+>   `finish_layout`, which routes, cleans up, pours, stitches and runs DRC in one call.
+> - **Track cleanup and placement:** `cleanup_short_tracks` and `spread_components`,
+>   45-degree routing, 1 mm spacing and a 0.1 mm placement grid.
+> - **Layout rules per project:** `get_layout_rules` and `set_layout_rules`.
+> - **Impedance:** `calculate_impedance` and `check_impedance`.
+> - **Schematic review:** `review_schematic` finds design mistakes that ERC does not see.
+> - **One install script:** [`install-kicad10.sh`](install-kicad10.sh), see
+>   [Ubuntu with KiCad 10](#ubuntu-with-kicad-10-recommended).
+>
+> Details are in the [Layout Guide](docs/LAYOUT_GUIDE.md) and the
+> [changelog](CHANGELOG.md). Report problems with these additions in
+> [this repository](https://github.com/thanhduongvs/kicad-mcp-server/issues), not
+> upstream. The rest of this README comes from the original project, and "here"
+> in the notices below means that project.
+
 **Open source (MIT) and actively maintained.** New releases keep coming, and bug
 reports, pull requests and [discussion](https://github.com/mixelpixx/KiCAD-MCP-Server/discussions)
 are welcome here.
@@ -1254,10 +1276,38 @@ Choose one:
 
 ## Installation
 
-These steps install the latest release from the `stable` branch, which only
-moves when a version is released. `main` also has fixes that are not released
-yet; clone without `--branch stable` to use it. To update an install later, run
-`git pull` in the clone, then `npm install` and `npm run build` again.
+These steps install this fork from its `main` branch. To update an install later,
+run `git pull` in the clone, then run `install-kicad10.sh` again, or `npm install`
+and `npm run build` if you installed by hand. For the original project without the
+additions, follow the README of
+[mixelpixx/KiCAD-MCP-Server](https://github.com/mixelpixx/KiCAD-MCP-Server).
+
+### Ubuntu with KiCad 10 (recommended)
+
+Install KiCad 10 and Node.js 20 or newer first, then run the script as your normal
+user. Its messages are in Vietnamese.
+
+```bash
+sudo add-apt-repository ppa:kicad/kicad-10.0-releases
+sudo apt install kicad
+
+git clone https://github.com/thanhduongvs/kicad-mcp-server.git
+cd kicad-mcp-server
+bash install-kicad10.sh
+```
+
+The script:
+
+1. Checks KiCad and Node.js, and installs missing packages with `sudo apt-get`
+   (`git`, `curl`, `gcc`, `python3-venv`, Java 21).
+2. Creates `.venv`, builds the server and compiles the router.
+3. Downloads Freerouting 2.0.1 to `~/.kicad-mcp/` and checks its checksum.
+4. Starts the server once as a test.
+5. Asks before it adds the server to Claude Desktop (after a backup of the
+   configuration) and to Claude Code.
+
+It is safe to run again. Afterwards, restart your MCP client, and turn on
+**Preferences > Plugins > Enable IPC API Server** in KiCad for live board access.
 
 ### Linux (Ubuntu/Debian)
 
@@ -1272,8 +1322,8 @@ curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt-get install -y nodejs
 
 # Clone and build
-git clone --branch stable https://github.com/mixelpixx/KiCAD-MCP-Server.git
-cd KiCAD-MCP-Server
+git clone https://github.com/thanhduongvs/kicad-mcp-server.git
+cd kicad-mcp-server
 npm install
 pip3 install -r requirements.txt
 npm run build
@@ -1313,8 +1363,8 @@ The default configuration path is
 **Automated Setup (Recommended):**
 
 ```powershell
-git clone --branch stable https://github.com/mixelpixx/KiCAD-MCP-Server.git
-cd KiCAD-MCP-Server
+git clone https://github.com/thanhduongvs/kicad-mcp-server.git
+cd kicad-mcp-server
 .\setup-windows.ps1
 ```
 
@@ -1346,8 +1396,8 @@ See [Platform Guide](docs/PLATFORM_GUIDE.md) for detailed instructions, and
 brew install node@20
 
 # Clone repository
-git clone --branch stable https://github.com/mixelpixx/KiCAD-MCP-Server.git
-cd KiCAD-MCP-Server
+git clone https://github.com/thanhduongvs/kicad-mcp-server.git
+cd kicad-mcp-server
 
 # Create virtual environment using KiCAD's bundled Python
 /Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3 -m venv venv --system-site-packages

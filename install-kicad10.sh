@@ -5,7 +5,7 @@
 #   bash install-kicad10.sh --quay-lai  trở về bản trước khi nâng cấp
 # Chạy lại nhiều lần không sao. Sửa đổi chưa commit được commit lại trước khi đổi nhánh.
 #
-# Nhánh kicad10-plus lấy từ repo, hoặc từ file kicad10-plus.bundle đặt cạnh script
+# Nhánh đang đứng đã có sẵn bản nâng cấp thì dùng luôn. Nếu chưa, kicad10-plus lấy từ repo, hoặc từ file kicad10-plus.bundle đặt cạnh script
 # hay trong thư mục nang-cap/. Không có cả hai thì cài bản gốc v2.10.0 (nhánh kicad10).
 #
 # Biến có thể đổi khi gọi:
@@ -137,6 +137,10 @@ find_node
 step "3/7 Chọn phiên bản"
 OLD="$(git branch --show-current)"
 BUNDLE=""
+if [[ -f python/native/grid_router.c && "$OLD" != "$PLUS" ]] && ! git show-ref --verify --quiet "refs/heads/$PLUS"; then
+  # Repo đã gộp sẵn bản nâng cấp vào nhánh đang đứng (ví dụ main): không cần nhánh hay bundle nào.
+  ok "Nhánh ${OLD:-(detached)} tại $(git rev-parse --short HEAD) đã có sẵn bản nâng cấp, giữ nguyên"
+else
 for f in "$PLUS.bundle" "nang-cap/$PLUS.bundle"; do [[ -f "$f" ]] && BUNDLE="$f" && break; done
 if [[ -n "$BUNDLE" ]]; then
   git bundle verify -q "$BUNDLE" 2>/dev/null || die "File $BUNDLE không khớp với repo này (cần có commit v2.10.0)."
@@ -174,6 +178,7 @@ else
     fi
   fi
   ok "Nhánh $BASE tại $(git rev-parse --short HEAD)"
+fi
 fi
 
 step "4/7 Môi trường Python"
