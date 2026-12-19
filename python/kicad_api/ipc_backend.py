@@ -978,6 +978,41 @@ class IPCBoardAPI(BoardAPI):
             logger.error(f"Failed to list components: {e}")
             return []
 
+    def pad_centers_at(
+        self, points: List[Tuple[float, float]], layer: str, net: Optional[str] = None
+    ) -> List[Tuple[float, float]]:
+        """Each point (mm), moved to the centre of the pad it lies on.
+
+        Only a pad of the same net counts, or any pad when no net is given. A
+        point on no such pad, or a board that cannot be asked, changes nothing.
+        """
+        try:
+            from kipy.geometry import Vector2
+            from kipy.util.units import from_mm, to_mm
+
+            board = self._get_board()
+            pads = [p for p in board.get_pads() if not net or p.net.name == net]
+            out = []
+            for x, y in points:
+                at = Vector2.from_xy(from_mm(x), from_mm(y))
+                best = None
+                for pad in pads:
+                    if layer not in {ipc_layer_name(n) for n in pad.padstack.layers}:
+                        continue
+                    copper = pad.padstack.copper_layers
+                    reach = max((max(c.size.x, c.size.y) for c in copper), default=0)
+                    away = math.hypot(pad.position.x - at.x, pad.position.y - at.y)
+                    # custom pads reach further than their size says
+                    if away > 5 * reach or not board.hit_test(pad, at):
+                        continue
+                    if best is None or away < best[0]:
+                        best = (away, (to_mm(pad.position.x), to_mm(pad.position.y)))
+                out.append(best[1] if best else (x, y))
+            return out
+        except Exception as e:
+            logger.warning(f"Could not look up the pads under the trace ends: {e}")
+            return list(points)
+
     def get_component_pads(self, reference: str) -> Optional[Dict[str, Any]]:
         """Pads of one footprint on the live board, with its position and layer (#597).
 

@@ -120,6 +120,52 @@ class TestSimplify:
         assert {s.width for s in copper(work, "A")} == {0.2}
 
 
+def reaches(work, net, at):
+    return any(seg_shape(s.a, s.b, (at,)) <= 1e-6 for s in copper(work, net))
+
+
+@pytest.mark.unit
+class TestPadCentres:
+    def test_ends_off_the_centre_are_led_to_it(self):
+        pads = [pad("A", 0, 0), pad("A", 10, 3)]
+        path = [(0.2, 0.35), (7.4, 0.35), (9.85, 2.8)]
+        work, result = solve(track("A", path), pads)
+        assert reaches(work, "A", (0, 0)) and reaches(work, "A", (10, 3))
+        assert result["summary"]["padsOffCenterBefore"] == 2
+        assert result["summary"]["padsOffCenterAfter"] == 0
+
+    def test_centred_ends_stay(self):
+        path = [(0, 0), (0.1, 0.1), (5, 0.1), (5.1, 0), (10, 0)]
+        work, _ = solve(track("A", path), [pad("A", 0, 0), pad("A", 10, 0)])
+        assert reaches(work, "A", (0, 0)) and reaches(work, "A", (10, 0))
+
+    def test_tracks_that_meet_off_centre_all_move(self):
+        meet = (0.2, 0.3)
+        segs = track("A", [meet, (5, 0.3)]) + track("A", [meet, (0.2, 5)])
+        pads = [pad("A", 0, 0), pad("A", 5, 0.3), pad("A", 0.2, 5)]
+        work, _ = solve(segs, pads)
+        assert all(reaches(work, "A", p.center) for p in pads)
+        assert work._pieces("A", work.segs["A"]) == 1
+
+    def test_a_track_across_a_pad_passes_its_centre(self):
+        pads = [pad("A", 0, 0.3), pad("A", 5, 0), pad("A", 10, 0.3)]
+        work, _ = solve(track("A", [(0, 0.3), (10, 0.3)]), pads)
+        assert all(reaches(work, "A", p.center) for p in pads)
+
+    def test_no_room_leaves_the_track_and_says_so(self):
+        # something without a net lies on the centre of the pad
+        block = Item(None, F, ((-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)), 0, 0, "copper")
+        segs = track("A", [(0, 0.45), (5, 0.45)])
+        work, result = solve(segs, [pad("A", 0, 0), pad("A", 5, 0.45), block])
+        assert [at for _n, _l, at in result["offCenter"]] == [(0, 0)]
+        assert work._pieces("A", work.segs["A"]) == 1
+
+    def test_can_be_turned_off(self):
+        segs = track("A", [(0, 0.3), (10, 0.3)])
+        _, result = solve(segs, [pad("A", 0, 0), pad("A", 10, 0)], centers=False)
+        assert result["nets"] == {} and "offCenter" not in result
+
+
 @pytest.mark.unit
 class TestPush:
     # The via of B stands 0.04 mm too close for A to run straight.

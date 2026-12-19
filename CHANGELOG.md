@@ -19,6 +19,7 @@ All notable changes to the KiCAD MCP Server project are documented here.
 
 - `place_component`, `move_component`, `batch_move_components` and `align_components` round positions given in mm to a 0.1 mm grid (`grid: 0` keeps them exact) and name neighbours closer than 1 mm in `closerThanSpacing`. `KICAD_PLACEMENT_GRID_MM` and `KICAD_PLACEMENT_SPACING_MM` change both rules.
 - `suggest_placement` leaves 1 mm between courtyards instead of 0.3 mm and ends on a 0.1 mm grid. It used to snap to 0.5 mm and then push parts off the grid again.
+- Tracks start and end at the centre of a pad. `route_board` stopped at the first grid point on the pad's copper, and `cleanup_short_tracks` could move an end off the centre. `cleanup_short_tracks` now also leads existing tracks to the centre (`padCenters`, on by default; pads without room are in `offCenterPads`), and `route_trace` moves a point on a pad of its net to the centre.
 - `route_trace`, `route_pad_to_pad` and `route_differential_pair` turn by 45 degrees instead of drawing one segment at an odd angle. The new `shape` parameter picks the bend; `"direct"` draws the straight line as before. On the board file they choose the bend that clears other copper and name in `warnings` what they could not clear; over IPC the bend is fixed (straight, then diagonal) and nothing is checked.
 
 ### Fixed

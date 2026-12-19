@@ -1016,6 +1016,13 @@ class RoutingCommands:
                 if error:
                     return error
 
+            # A point somewhere on a pad means the pad: go to its centre.
+            moved = []
+            if "x" in start:
+                start_point = self._pad_center_at(start_point, layer_id, net, moved)
+            if "x" in end:
+                end_point = self._pad_center_at(end_point, layer_id, net, moved)
+
             chosen = choose_path(
                 self.board,
                 (start_point.x / 1000000, start_point.y / 1000000),
@@ -1063,6 +1070,8 @@ class RoutingCommands:
                     "path": [{"x": x, "y": y} for x, y in path],
                 },
             }
+            if moved:
+                result["movedToPadCenter"] = moved
             if chosen["warnings"]:
                 result["warnings"] = chosen["warnings"]
             return result
@@ -2649,6 +2658,30 @@ class RoutingCommands:
                 raise ValueError(f"Pad {point_spec['pad']} not found on {ref}")
             return pad.GetPosition()
         raise ValueError("Invalid point specification")
+
+    def _pad_center_at(self, point: Any, layer_id: int, net: Any, moved: List[str]) -> Any:
+        """The centre of the pad under a point, or the point itself.
+
+        Only a pad of the same net counts, or any pad when no net is given.
+        The pads used are added to ``moved``.
+        """
+        best = None
+        for footprint in self.board.GetFootprints():
+            for pad in footprint.Pads():
+                if not pad.IsOnLayer(layer_id) or not pad.HitTest(point):
+                    continue
+                if net and pad.GetNetname() != net:
+                    continue
+                at = pad.GetPosition()
+                if at.x == point.x and at.y == point.y:
+                    return point
+                away = math.hypot(at.x - point.x, at.y - point.y)
+                if pad.HitTest(at) and (best is None or away < best[0]):
+                    best = (away, at, f"{footprint.GetReference()}.{pad.GetNumber()}")
+        if best is None:
+            return point
+        moved.append(best[2])
+        return pcbnew.VECTOR2I(best[1].x, best[1].y)
 
     def _point_to_track_distance(self, point: pcbnew.VECTOR2I, track: pcbnew.PCB_TRACK) -> float:
         """Calculate distance from point to track segment"""

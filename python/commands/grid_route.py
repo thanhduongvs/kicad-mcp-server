@@ -29,6 +29,7 @@ from commands.track_cleanup import (
     _pt,
     _vec,
     _via_width,
+    pad_center,
 )
 from utils.board_items import delete_board_item
 from utils.layout_rules import net_matches
@@ -54,6 +55,7 @@ class Shape(NamedTuple):
     kind: int
     drill: float
     pts: Tuple[Pt, ...]
+    center: Optional[Pt] = None  # of a pad: where its tracks end
 
 
 class Found(NamedTuple):
@@ -154,6 +156,7 @@ class GridRouteCommands:
                             VIA_PAD if roomy and net else PAD,
                             drill,
                             pts,
+                            pad_center(where, pts),
                         )
                     )
             for drawing in footprint.GraphicalItems():
@@ -326,7 +329,8 @@ class GridRouteCommands:
         head += [f"{size / 2:.6f} {clear:.6f}" for (_k, size, clear) in classes]
         body = [
             f"{ids.get(s.net, -1)} {member.get(id(s), -1)} {s.layers} {s.r:.6f} {s.clearance:.6f} "
-            f"{s.kind} {s.drill:.4f} {len(s.pts)} " + " ".join(f"{x:.6f} {y:.6f}" for x, y in s.pts)
+            f"{s.kind} {s.drill:.4f} {_middle(s)} {len(s.pts)} "
+            + " ".join(f"{x:.6f} {y:.6f}" for x, y in s.pts)
             for s in shapes
         ]
         tail = [" ".join(str(v) for v in s) for s in soft]
@@ -517,10 +521,14 @@ class GridRouteCommands:
         open_nets: Dict[str, int] = {}
         found = self._solve(shapes, nets, options, planes, seconds, tries)
         logger.info(f"route_board: {found.log}")
+        every = (1 << len(self._layers())) - 1
+        if found.tracks:
+            new = _as_shapes(found, options, rules, every)
+            found = _to_centers(found, shapes, new, rules, clearance, neck)
         tracks += found.tracks
         vias += found.vias
         open_nets.update(found.open)
-        shapes += _as_shapes(found, options, rules, (1 << len(self._layers())) - 1)
+        shapes += _as_shapes(found, options, rules, every)
         tracks += _stubs(tracks, shapes, neck)
         wrong = _violations(shapes, rules, clearance)
         length = sum(dist(a, b) for _n, _l, _w, p in tracks for a, b in zip(p, p[1:]))
@@ -743,6 +751,33 @@ def _as_shapes(
     return out
 
 
+def _middle(s: Shape) -> str:
+    """The centre of a shape, for the router."""
+    xs, ys = [p[0] for p in s.pts], [p[1] for p in s.pts]
+    x, y = s.center or ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
+    return f"{x:.6f} {y:.6f}"
+
+
+def _to_centers(
+    found: Found,
+    shapes: List[Shape],
+    new: List[Shape],
+    rules: ProjectRules,
+    clearance: float,
+    neck: float,
+) -> Found:
+    """Lead the new tracks from the router's grid to the exact centre of their pads."""
+    segs, work = _checker(shapes + new, rules, clearance, len(shapes), neck)
+    work.center_ends(sorted({n for n, *_ in found.tracks}))
+    tracks = [
+        (s.net, int(s.layer), s.width, [s.a, s.b])
+        for net in sorted({g.net for g in segs if not g.fixed})
+        for s in work.segs[net]
+        if not s.fixed
+    ]
+    return found._replace(tracks=tracks)
+
+
 def _stubs(
     tracks: List[Tuple[str, int, float, List[Pt]]], shapes: List[Shape], width: float
 ) -> List[Tuple[str, int, float, List[Pt]]]:
@@ -769,28 +804,46 @@ def _stubs(
     return out
 
 
-def _violations(shapes: List[Shape], rules: ProjectRules, clearance: float) -> List[str]:
-    """Check the copper once more, independently of the router's grid."""
+def _checker(
+    shapes: List[Shape],
+    rules: ProjectRules,
+    clearance: float,
+    fixed: int = 0,
+    neck: Optional[float] = None,
+) -> Tuple[List[Seg], Simplifier]:
+    """The shapes as ``track_simplify`` knows them; the first ``fixed`` stay as they are."""
     segs, items = [], []
     count = max(s.layers.bit_length() for s in shapes)
     for k, s in enumerate(shapes):
         on = tuple(str(i) for i in range(count) if s.layers >> i & 1)
         if s.kind == TRACK and len(s.pts) == 2:
-            segs.append(Seg(k, s.net, on[0], s.pts[0], s.pts[1], 2 * s.r))
+            segs.append(Seg(k, s.net, on[0], s.pts[0], s.pts[1], 2 * s.r, k < fixed))
         elif s.kind in (PAD, VIA_PAD, TRACK):
-            items.append(Item(s.net or None, on, s.pts, s.r, s.clearance, "pad"))
+            kind = "via" if s.kind == TRACK else "pad"
+            items.append(Item(s.net or None, on, s.pts, s.r, s.clearance, kind, s.center))
         elif s.kind != NO_VIA:
             items.append(Item(None, on, s.pts, s.r, s.clearance, "edge"))
     work = Simplifier(
-        segs, items, lambda net: max(rules.clearance(net) or clearance, clearance), nets=[]
+        segs,
+        items,
+        lambda net: max(rules.clearance(net) or clearance, clearance),
+        nets=[],
+        reach=0.15,
+        neck=neck,
     )
+    return segs, work
+
+
+def _violations(shapes: List[Shape], rules: ProjectRules, clearance: float) -> List[str]:
+    """Check the copper once more, independently of the router's grid."""
+    segs, work = _checker(shapes, rules, clearance)
     out = []
     for g in segs:
         hit = work.in_the_way(g.net, g.layer, g.width - 2e-4, (g.a, g.b))
         if hit and g.net:
             out.append(f"{g.net} at ({g.a[0]:.2f}, {g.a[1]:.2f}) near {', '.join(hit)}")
-    for i in items:
-        if i.kind == "pad" and len(i.pts) == 1 and i.net:
+    for i in work.items:
+        if i.kind == "via" and len(i.pts) == 1 and i.net:
             for layer in i.layers:
                 hit = work.in_the_way(i.net, layer, 2 * i.r - 2e-4, (i.pts[0], i.pts[0]))
                 if hit:

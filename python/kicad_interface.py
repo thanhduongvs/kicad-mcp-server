@@ -6245,6 +6245,13 @@ print("ok")
                 if error:
                     return error
 
+            # A point somewhere on a pad means the pad: go to its centre.
+            centers = self.ipc_board_api.pad_centers_at(
+                [(start_x, start_y), (end_x, end_y)], layer, net
+            )
+            if isinstance(centers, list) and len(centers) == 2:
+                (start_x, start_y), (end_x, end_y) = centers
+
             shape, path = bends((start_x, start_y), (end_x, end_y), shape)[0]
             success = True
             try:

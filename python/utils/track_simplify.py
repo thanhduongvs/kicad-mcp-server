@@ -8,6 +8,9 @@ pcbnew, so it can be tested without KiCad.
 A chain keeps its copper contacts: every pad, via, and track end that lay on
 the old centreline still lies on the new one. A net whose copper would fall
 into more pieces than before is put back as it was.
+
+Tracks end at the centre of a pad, not just somewhere on its copper: ends that
+stop short are led there first, and nothing later takes them away again.
 """
 
 import math
@@ -155,6 +158,9 @@ class Simplifier:
         time_limit: float = 60.0,
         nets: Optional[Iterable[str]] = None,
         box: Optional[Tuple[float, float, float, float]] = None,
+        centers: bool = True,
+        reach: float = 0.0,
+        neck: Optional[float] = None,
     ) -> None:
         self.items = list(items)
         self.clearance = clearance
@@ -167,6 +173,10 @@ class Simplifier:
         self.time_limit = time_limit
         self.nets = set(nets) if nets is not None else None
         self.box = box
+        self.centers = centers
+        self.reach = reach  # an end this near a pad's centre belongs to the pad
+        # narrowest piece to lead to a pad's centre where a track does not fit
+        self.neck = min((s.width for s in segs), default=0.0) if neck is None else neck
         self.original: Dict[str, List[Seg]] = defaultdict(list)
         self.segs: Dict[str, List[Seg]] = defaultdict(list)
         for s in segs:
@@ -180,6 +190,8 @@ class Simplifier:
         for net in self.segs:
             self._index_net(net)
         self.net_items: Dict[str, List[Item]] = defaultdict(list)
+        self.boxes: Dict[int, Tuple[float, float, float, float]] = {}
+        self.pad_gaps: Dict[Tuple[int, int], float] = {}
         self.item_keys: Dict[Any, List[int]] = {}
         self.via_home: Dict[Any, Pt] = {}
         for item in self.items:
@@ -242,7 +254,9 @@ class Simplifier:
             near = self.index.near(layer, (a, b), width / 2 + max(own, self.max_clear))
             for other, pts, r, c, _ref in near.values():
                 need = width / 2 + r + (max(own, c) if other is not None else c)
-                if other != net and seg_shape(a, b, pts) < need - EPS:
+                if other == net or self._beyond(a, b, pts, need):
+                    continue
+                if seg_shape(a, b, pts) < need - EPS:
                     out.add(other or "no net")
         return sorted(out)
 
@@ -264,6 +278,8 @@ class Simplifier:
                 if other == net:
                     continue
                 need = half + r + (max(own, c) if other is not None else c)
+                if self._beyond(a, b, pts, need):
+                    continue
                 d = seg_shape(a, b, pts)
                 if d >= need - EPS or (worst and need - d <= worst[0]):
                     continue
@@ -443,6 +459,7 @@ class Simplifier:
                     and c["layer"] in i.layers
                     and len(i.pts) >= 3
                     and all(in_poly(p, i.pts) for p in c["path"])
+                    and not (self.centers and self._only_way(net, c, i))
                     for i in self.net_items[net]
                 )
             )
@@ -452,6 +469,295 @@ class Simplifier:
             return False
         self._store(net, keep, rest)
         return True
+
+    # -- pad centres ---------------------------------------------------
+
+    def _box_of(self, pts: Sequence[Pt]) -> Tuple[float, float, float, float]:
+        """Bounding box; kept for polygons, which never move."""
+        box = self.boxes.get(id(pts)) if len(pts) >= 3 else None
+        if box is None:
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            box = (min(xs), min(ys), max(xs), max(ys))
+            if len(pts) >= 3:
+                self.boxes[id(pts)] = box
+        return box
+
+    def _meets(self, a: Pt, b: Pt, pts: Sequence[Pt], r: float) -> bool:
+        """Is segment a-b within r of a shape of ``self.items``?"""
+        return not self._beyond(a, b, pts, r + EPS) and seg_shape(a, b, pts) <= r
+
+    def _beyond(self, a: Pt, b: Pt, pts: Sequence[Pt], r: float) -> bool:
+        """Quick test: are the boxes around a-b and a shape r or more apart?"""
+        x0, y0, x1, y1 = self._box_of(pts)
+        ax, bx = (a[0], b[0]) if a[0] < b[0] else (b[0], a[0])
+        ay, by = (a[1], b[1]) if a[1] < b[1] else (b[1], a[1])
+        return x0 - bx >= r or ax - x1 >= r or y0 - by >= r or ay - y1 >= r
+
+    def _pad_gap(self, p: Sequence[Pt], q: Sequence[Pt]) -> float:
+        """``_shape_gap``, remembered for two pads, which never move."""
+        if len(p) < 3 or len(q) < 3:
+            return _shape_gap(p, q)
+        key = (id(p), id(q)) if id(p) < id(q) else (id(q), id(p))
+        if key not in self.pad_gaps:
+            self.pad_gaps[key] = _shape_gap(p, q)
+        return self.pad_gaps[key]
+
+    def _overlapping(self, pad: Item, pads: Sequence[Item]) -> List[Item]:
+        """The pad and those that lie on it: one centre is enough for them."""
+        a = self._box_of(pad.pts)
+        out = []
+        for o in pads:
+            b = self._box_of(o.pts)
+            if o is pad or (
+                a[0] <= b[2] + EPS
+                and b[0] <= a[2] + EPS
+                and a[1] <= b[3] + EPS
+                and b[1] <= a[3] + EPS
+                and self._pad_gap(o.pts, pad.pts) <= EPS
+            ):
+                out.append(o)
+        return out
+
+    def _only_way(self, net: str, chain: Dict[str, Any], pad: Item) -> bool:
+        """Is this chain the only track that reaches the centre of the pad?"""
+        c, path, layer = pad.center, chain["path"], chain["layer"]
+        if c is None or not any(pt_seg(c, a, b) <= TOUCH for a, b in zip(path, path[1:])):
+            return False
+        own = {frozenset((self._k(a), self._k(b))) for a, b in zip(path, path[1:])}
+        return not any(
+            s.layer == layer
+            and frozenset((self._k(s.a), self._k(s.b))) not in own
+            and pt_seg(c, s.a, s.b) <= TOUCH
+            for s in self.segs[net]
+        )
+
+    def _pads_on(self, net: str, layer: str) -> List[Item]:
+        """Pads of a net with a centre on their copper, smallest first."""
+
+        def size(i: Item) -> float:
+            x0, y0, x1, y1 = self._box_of(i.pts)
+            return (x1 - x0) * (y1 - y0)
+
+        return sorted(
+            (
+                i
+                for i in self.net_items[net]
+                if i.kind == "pad"
+                and layer in i.layers
+                and i.center is not None
+                and len(i.pts) >= 3
+                and in_poly(i.center, i.pts)
+            ),
+            key=size,
+        )
+
+    def _pad_of_end(self, p: Pt, chain: Dict[str, Any], free: bool, pads: List[Item]) -> Any:
+        """The pad whose centre a chain's end should move to, or None."""
+        inside = [i for i in pads if self._meets(p, p, i.pts, 0.0)]
+        if not inside and free:  # the end lies beside the pad, its copper on it
+            half = chain["width"] / 2
+            inside = [
+                i for i in pads if self._meets(p, p, i.pts, half) or dist(p, i.center) <= self.reach
+            ]
+        if not inside or any(dist(p, i.center) <= EPS for i in inside):
+            return None
+        return inside[0]
+
+    def _into(self, path: Sequence[Pt], c: Pt) -> List[List[Pt]]:
+        """Ways to end a path at c instead of where it ends now, best first."""
+        n = len(path)
+        out: List[List[Pt]] = []
+        for k in range(n - 1, max(-1, n - 7), -1):
+            head = list(path[: k + 1])
+            if dist(path[k], c) < EPS:
+                out.append(head)
+                continue
+            if self._on_angle((path[k], c)):
+                out.append(head + [c])
+            out += [head + mid + [c] for mid in self._links(path[k], c, k < n - 1)]
+            if k >= 1:  # run on, or turn off earlier, and go straight into the pad
+                for dx, dy in ((1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, -1.0)):
+                    x = self._meet(path[k - 1], path[k], c, (c[0] + dx, c[1] + dy))
+                    if x is not None and dist(x, c) < dist(path[k], c) + 1.0:
+                        out.append(list(path[:k]) + [x, c])
+        tidy = [t for t in map(_tidy, out) if len(t) > 1]
+        tidy.sort(key=self._cost)
+        # at an odd angle only when nothing else fits: it is hidden by the pad
+        return tidy + [_tidy(list(path) + [c])]
+
+    def _near_old(self, new: Sequence[Pt], old: Sequence[Pt], slack: float) -> bool:
+        """No detour, and no corner far from the track that was there."""
+        if length(new) > length(old) + 2 * slack + self.max_detour:
+            return False
+        return all(
+            min(pt_seg(p, a, b) for a, b in zip(old, old[1:])) <= max(self.max_drift, slack)
+            for p in new[1:-1]
+        )
+
+    def _end_at(self, net: str, chain: Dict[str, Any], last: bool, pad: Item) -> Optional[Dict]:
+        """Lead one end of a chain to the pad's centre; a stub to add, if that is how."""
+        path = list(chain["path"]) if last else list(reversed(chain["path"]))
+        c, layer, width = pad.center, chain["layer"], chain["width"]
+        assert c is not None
+        end = path[-1]
+        # what else met the track inside the pad is still joined, by the pad
+        touches = [
+            t
+            for t in self._touches(net, chain)
+            if not (t[0] == "point" and (dist(t[1], end) <= TOUCH or in_poly(t[1], pad.pts)))
+        ]
+        for new in self._into(path, c):
+            if (
+                self._near_old(new, path, dist(end, c))
+                and all(self._still(t, new) for t in touches)
+                and self.clear(net, layer, width, new)
+            ):
+                chain["path"] = new if last else list(reversed(new))
+                return None
+        return self._stub(net, layer, width, end, pad)
+
+    def _stub(self, net: str, layer: str, width: float, p: Pt, pad: Item) -> Optional[Dict]:
+        """A piece from p to the pad's centre, no wider than the pad."""
+        c = pad.center
+        assert c is not None
+        xs, ys = [q[0] for q in pad.pts], [q[1] for q in pad.pts]
+        slim = min(width, max(xs) - min(xs), max(ys) - min(ys))
+        for w in (width, max(slim, min(width, self.neck)), min(width, self.neck)):
+            if dist(p, c) > EPS and self.clear(net, layer, w, (p, c)):
+                return {"layer": layer, "width": w, "path": [p, c], "ids": []}
+        return None
+
+    def _center_net(self, net: str) -> None:
+        """Lead the tracks of one net that stop on a pad to the pad's centre."""
+        chains, rest = self._chains(net)
+        pads = {layer: self._pads_on(net, layer) for layer in {c["layer"] for c in chains}}
+        vias = [i for i in self.net_items[net] if i.kind == "via"]
+        keep: List[Dict[str, Any]] = []
+        for c in chains:
+            if not self._selected(c["path"]) or not pads[c["layer"]]:
+                keep.append(c)
+                continue
+            goals = []
+            for last in (False, True):
+                p = c["path"][-1 if last else 0]
+                at_via = any(c["layer"] in v.layers and dist(p, v.pts[0]) <= EPS for v in vias)
+                free = c["free1" if last else "free0"]
+                goals.append(None if at_via else self._pad_of_end(p, c, free, pads[c["layer"]]))
+            if goals[0] is not None and goals[0] is goals[1]:
+                pad = goals[0]
+                to_via = any(
+                    c["layer"] in v.layers and self._still(("item", v), c["path"]) for v in vias
+                )
+                inside = all(in_poly(p, pad.pts) for p in c["path"])
+                if inside and not to_via and not (c["free0"] and c["free1"]):
+                    continue  # its ends now meet at the centre
+                goals[0] = None
+            for last, pad in zip((False, True), goals):
+                if pad is not None:
+                    stub = self._end_at(net, c, last, pad)
+                    if stub:
+                        keep.append(stub)
+            keep.append(c)
+        self._store(net, keep, rest)
+        for layer, own in pads.items():
+            self._center_passing(net, layer, own, vias)
+
+    def _center_passing(self, net: str, layer: str, pads: List[Item], vias: List[Item]) -> None:
+        """Pads that a track only crosses or brushes, with no track to their centre."""
+        joints = [v.pts[0] for v in vias if layer in v.layers]
+        for pad in pads:
+            c = pad.center
+            assert c is not None
+            lines = [s for s in self.segs[net] if s.layer == layer]
+            near = [s for s in lines if self._meets(s.a, s.b, pad.pts, s.width / 2)]
+            if not near or any(in_poly(v, pad.pts) for v in joints):
+                continue
+            same = self._overlapping(pad, pads)
+            if any(pt_seg(o.center or c, s.a, s.b) <= TOUCH for o in same for s in lines):
+                continue
+            chains, rest = self._chains(net)
+            best: Optional[Tuple[float, int, Dict[str, Any]]] = None
+            for chain in chains:
+                path = chain["path"]
+                if chain["layer"] != layer or not self._selected(path):
+                    continue
+                for i, (a, b) in enumerate(zip(path, path[1:])):
+                    if self._meets(a, b, pad.pts, chain["width"] / 2):
+                        d = pt_seg(c, a, b)
+                        if best is None or d < best[0]:
+                            best = (d, i, chain)
+            if best is None:
+                continue
+            gap, i, chain = best
+            new = self._through(net, chain, i, c, gap)
+            if new:
+                chain["path"] = new
+            else:
+                a, b = chain["path"][i], chain["path"][i + 1]
+                stub = self._stub(net, layer, chain["width"], _foot(c, a, b), pad)
+                if stub is None:
+                    continue
+                chains.append(stub)
+            self._store(net, chains, rest)
+
+    def _through(
+        self, net: str, chain: Dict[str, Any], i: int, c: Pt, gap: float
+    ) -> Optional[List[Pt]]:
+        """The chain led through c near its segment i, if that costs little."""
+        path = chain["path"]
+        touches = self._touches(net, chain)
+        limit = self._cost(path) + 8.0
+        options = []
+        for j in range(max(0, i - 2), i + 1):
+            for k in range(i + 1, min(len(path), i + 4)):
+                if min(dist(path[j], c), dist(path[k], c)) < EPS:
+                    continue
+                for before in self._links(path[j], c, False):
+                    for after in self._links(c, path[k], False):
+                        new = _tidy(path[: j + 1] + before + [c] + after + path[k:])
+                        if self._cost(new) < limit and self._near_old(new, path, gap):
+                            options.append(new)
+        for new in sorted(options, key=self._cost):
+            if all(self._still(t, new) for t in touches) and self.clear(
+                net, chain["layer"], chain["width"], new
+            ):
+                return new
+        return None
+
+    def center_ends(self, names: Iterable[str], deadline: float = math.inf) -> None:
+        """Lead the tracks of these nets to the centres of their pads."""
+        for net in names:
+            if time.monotonic() > deadline:
+                self.timed_out = True
+                return
+            saved = list(self.segs[net])
+            self._center_net(net)
+            if self._pieces(net, self.segs[net]) > self._pieces(net, saved):
+                self.segs[net] = saved
+                self._index_net(net)
+
+    def off_center(self, names: Iterable[str]) -> List[Tuple[str, str, Pt]]:
+        """Pads that tracks touch without one reaching the centre."""
+        out = []
+        for net in names:
+            for layer in sorted({s.layer for s in self.segs[net]}):
+                lines = [s for s in self.segs[net] if s.layer == layer]
+                pads = self._pads_on(net, layer)
+                joints = [
+                    i.pts[0] for i in self.net_items[net] if i.kind == "via" and layer in i.layers
+                ]
+                for pad in pads:
+                    if (
+                        any(self._meets(s.a, s.b, pad.pts, s.width / 2) for s in lines)
+                        and not any(in_poly(v, pad.pts) for v in joints)
+                        and not any(
+                            pt_seg(o.center or s.a, s.a, s.b) <= TOUCH
+                            for o in self._overlapping(pad, pads)
+                            for s in lines
+                        )
+                    ):
+                        out.append((net, layer, pad.center or pad.pts[0]))
+        return out
 
     # -- one chain -----------------------------------------------------
 
@@ -542,9 +848,13 @@ class Simplifier:
         out: List[Tuple[str, Any]] = []
         for item in self.net_items[net]:
             if layer in item.layers and any(
-                seg_shape(a, b, item.pts) <= item.r for a, b in zip(path, path[1:])
+                self._meets(a, b, item.pts, item.r) for a, b in zip(path, path[1:])
             ):
                 out.append(("item", item))
+                # a track through the centre of a pad stays there
+                c = item.center if item.kind == "pad" else None
+                if c and any(pt_seg(c, a, b) <= TOUCH for a, b in zip(path, path[1:])):
+                    out.append(("point", c))
         own = {frozenset((self._k(a), self._k(b))) for a, b in zip(path, path[1:])}
         for s in self.segs[net]:
             if s.layer != layer or frozenset((self._k(s.a), self._k(s.b))) in own:
@@ -554,12 +864,11 @@ class Simplifier:
                     out.append(("point", p))
         return out
 
-    @staticmethod
-    def _still(touch: Tuple[str, Any], path: Sequence[Pt]) -> bool:
+    def _still(self, touch: Tuple[str, Any], path: Sequence[Pt]) -> bool:
         kind, what = touch
         if kind == "point":
             return any(pt_seg(what, a, b) <= TOUCH for a, b in zip(path, path[1:]))
-        return any(seg_shape(a, b, what.pts) <= what.r for a, b in zip(path, path[1:]))
+        return any(self._meets(a, b, what.pts, what.r) for a, b in zip(path, path[1:]))
 
     def _end_points(self, net: str, chain: Dict[str, Any], last: bool) -> List[Pt]:
         """Other places in the same pad or via where a loose end may stop."""
@@ -576,6 +885,8 @@ class Simplifier:
             if not in_poly(p, item.pts) or item.center is None:
                 continue
             c = item.center
+            if self.centers:
+                return [c] if dist(p, c) > TOUCH and in_poly(c, item.pts) else []
             out = [c, (c[0], p[1]), (p[0], c[1])]
             return [q for q in out if dist(p, q) > EPS and in_poly(q, item.pts)]
         return []
@@ -732,6 +1043,8 @@ class Simplifier:
                 if other == net:
                     continue
                 need = half + r + (max(own, c) if other is not None else c)
+                if self._beyond(a, b, pts, need):
+                    continue
                 d = seg_shape(a, b, pts)
                 if d >= need - EPS:
                     continue
@@ -1020,7 +1333,14 @@ class Simplifier:
         for i, (layers, pts, r, _pad) in enumerate(nodes):
             for layer in layers:
                 for (j,) in index.near(layer, pts, r).values():
-                    if find(i) != find(j) and _shape_gap(pts, nodes[j][1]) <= r + nodes[j][2] + EPS:
+                    if find(i) == find(j):
+                        continue
+                    q, reach = nodes[j][1], r + nodes[j][2] + EPS
+                    if len(q) <= 2 and self._beyond(q[0], q[-1], pts, reach + EPS):
+                        continue
+                    if len(pts) <= 2 and self._beyond(pts[0], pts[-1], q, reach + EPS):
+                        continue
+                    if self._pad_gap(pts, q) <= reach:
                         parent[find(i)] = find(j)
                 index.add(layer, pts, r, (i,))
         return len({find(i) for i, n in enumerate(nodes) if n[3]})
@@ -1097,7 +1417,10 @@ class Simplifier:
         self.timed_out = False
         touched: List[str] = []
         square_before = self._square_corners(names)
+        missed_before = self.off_center(names) if self.centers else []
         deadline = time.monotonic() + self.time_limit
+        if self.centers:
+            self.center_ends(names, deadline)
         self._straighten(names, deadline)
         if self.max_via_shift > 0:
             for _ in range(3):
@@ -1136,6 +1459,10 @@ class Simplifier:
             "squareCornersBefore": len(square_before),
             "squareCornersAfter": len(square),
         }
+        if self.centers:
+            result["offCenter"] = self.off_center(names)
+            result["summary"]["padsOffCenterBefore"] = len(missed_before)
+            result["summary"]["padsOffCenterAfter"] = len(result["offCenter"])
         result["square"] = square
         result["left"] = left
         result["timedOut"] = self.timed_out
@@ -1163,6 +1490,14 @@ def _shape_gap(p: Sequence[Pt], q: Sequence[Pt]) -> float:
     if in_poly(q[0], p):
         return 0.0
     return min(seg_shape(p[i - 1], p[i], q) for i in range(len(p)))
+
+
+def _foot(p: Pt, a: Pt, b: Pt) -> Pt:
+    """The point of segment a-b nearest to p."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)
+    t = max(0.0, min(1.0, t))
+    return (round(a[0] + t * dx, 6), round(a[1] + t * dy, 6))
 
 
 def _toward(p: Pt, q: Pt, d: float) -> Pt:

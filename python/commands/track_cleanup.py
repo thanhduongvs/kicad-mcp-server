@@ -6,7 +6,7 @@ board into it and writes the answer back.
 
 import logging
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pcbnew
 from commands.analysis_geom import (
@@ -74,6 +74,16 @@ def _pad_polygons(pad: Any, layer: int) -> List[Tuple[Pt, ...]]:
     return _outlines(poly)
 
 
+def pad_center(where: Pt, pts: Sequence[Pt]) -> Optional[Pt]:
+    """Where tracks should end on a pad: its position, or the middle of its
+    copper when the position is not on this piece of it."""
+    if in_poly(where, pts):
+        return where
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    middle = (round((min(xs) + max(xs)) / 2, 6), round((min(ys) + max(ys)) / 2, 6))
+    return middle if in_poly(middle, pts) else None
+
+
 def _bbox(item: Any) -> Tuple[Pt, ...]:
     box = item.GetBoundingBox()
     x0, y0 = _mm(box.GetLeft()), _mm(box.GetTop())
@@ -125,7 +135,8 @@ class TrackCleanupCommands:
         """Merge short jogs and cut square corners without breaking a net.
 
         Args (all optional, millimetres): ``minLength`` (0.3), ``cutCorners``
-        (true), ``nets``, ``excludeNets``, ``boundingBox``, ``moveVias`` (true),
+        (true), ``padCenters`` (true: tracks end at pad centres),
+        ``nets``, ``excludeNets``, ``boundingBox``, ``moveVias`` (true),
         ``maxViaShift`` (0.2), ``maxAngle`` (1.5 degrees), ``clearance``
         (raises the clearance read from the net classes), ``timeLimit``
         (60 s), ``dryRun`` (false).
@@ -140,6 +151,7 @@ class TrackCleanupCommands:
         try:
             options: Dict[str, Any] = {
                 "corners": bool(params.get("cutCorners", True)),
+                "centers": bool(params.get("padCenters", True)),
                 "min_length": float(params.get("minLength", 0.3)),
                 "max_angle": float(params.get("maxAngle", 1.5)),
                 "max_via_shift": (
@@ -269,7 +281,8 @@ class TrackCleanupCommands:
                         continue
                     gap = self._clearance(pad, layer, floor)
                     for pts in _pad_polygons(pad, layer):
-                        pads.append(Item(net, (name,), pts, _mm(CURVE_ERROR), gap, "pad", where))
+                        center = pad_center(where, pts)
+                        pads.append(Item(net, (name,), pts, _mm(CURVE_ERROR), gap, "pad", center))
             for drawing in footprint.GraphicalItems():
                 add_graphic(drawing)
         items += pads
@@ -442,6 +455,13 @@ class TrackCleanupCommands:
             notes.append(
                 "Left as they were to keep them connected: " + ", ".join(result["restored"])
             )
+        missed = result.get("offCenter") or []
+        if missed:
+            reply["offCenterPads"] = [
+                {"net": net, "layer": layer, "x": round(at[0], 3), "y": round(at[1], 3)}
+                for net, layer, at in missed[:MAX_LISTED]
+            ]
+            notes.append("Some tracks have no room to reach the centre of a pad: offCenterPads.")
         if notes:
             reply["notes"] = notes
         return reply

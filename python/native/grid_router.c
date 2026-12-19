@@ -15,7 +15,8 @@
  *   per class:    half-width clearance
  *   per net:      id main-class neck-class via-class groups plane-layers-mask weight
  *                 weight below 1: the net minds the others less, so they make way
- *   per shape:    net(-1 none) group(-1 none) layer-mask radius clearance kind drill points x y ...
+ *   per shape:    net(-1 none) group(-1 none) layer-mask radius clearance kind drill cx cy points x y ...
+ *                 cx cy: its centre, where tracks end on a pad
  *                 kind: 0 pad, 1 pad that takes a via, 2 track or via, 3 keep-out,
  *                 4 board edge, 5 hole, 6 no vias here, 7 no tracks here
  *   per soft:     layer x0 y0 x1 y1 cost (10 is normal)
@@ -54,7 +55,7 @@ typedef struct {
 typedef struct {
     int net, group, kind, n;
     u32 layers;
-    double r, cl, drill, *x, *y;
+    double r, cl, drill, cx, cy, *x, *y;
 } Shape;
 
 static int W, H, A, NL, NC, NN;
@@ -633,7 +634,7 @@ static void read_problem(const char *name)
     for (int i = 0; i < nshape; i++) {
         Shape *s = &shape[i];
         s->net = num(f); s->group = num(f); s->layers = num(f); s->r = num(f); s->cl = num(f); s->kind = num(f);
-        s->drill = num(f); s->n = num(f);
+        s->drill = num(f); s->cx = num(f); s->cy = num(f); s->n = num(f);
         s->x = get(s->n, sizeof(double)); s->y = get(s->n, sizeof(double));
         for (int j = 0; j < s->n; j++) { s->x[j] = num(f); s->y[j] = num(f); }
         stamp_shape(s);
@@ -699,6 +700,18 @@ static void make_groups(void)
                             n->group[s->group][n->size[s->group]++] = l * A + cells[j];
                             good++;
                         }
+                if (good > 1 && (s->kind <= 1 || s->n == 1)) {
+                    /* a pad or a via: only the cell nearest to its centre */
+                    int *g = n->group[s->group] + n->size[s->group] - good, near = 0;
+                    double least = 1e18;
+                    for (int j = 0; j < good; j++) {
+                        int v = g[j] % A;
+                        double e = hypot(X0 + v % W * G - s->cx, Y0 + v / W * G - s->cy);
+                        if (e < least - 1e-9) { least = e; near = j; }
+                    }
+                    g[0] = g[near];
+                    n->size[s->group] -= good - 1;
+                }
             }
     }
     free(which); free(cells);

@@ -74,6 +74,11 @@ routed by hand first. It needs a C compiler (`sudo apt install gcc` on Ubuntu) a
 router on first use into `~/.kicad-mcp/bin`. Several attempts run side by side on as many processor
 cores, and the first complete one is taken.
 
+Tracks start and end at the centre of a pad. `route_board` routes to the centres, `route_trace` moves
+a point that lies on a pad of its net to the centre, and `cleanup_short_tracks` does the same for
+tracks that are already there (`padCenters: false` leaves them). Pads where other copper leaves no
+room are listed in `offCenterPads`.
+
 `finish_layout` runs the whole chain: DRC, `route_board`, `cleanup_short_tracks`, `refill_zones`,
 `add_gnd_stitching_vias`, `refill_zones`, DRC. Its report compares the board before and after, and
 names the copy of the board from before (`.mcp-backups/`). To go back, copy that file over the board.

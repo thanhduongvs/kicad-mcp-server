@@ -17,12 +17,14 @@ from commands.grid_route import (  # noqa: E402
     Shape,
     _as_shapes,
     _groups,
+    _to_centers,
     _violations,
     natural_width,
     select_nets,
 )
 from utils.native_tool import native_tool  # noqa: E402
 from utils.project_rules import ProjectRules  # noqa: E402
+from utils.track_simplify import dist  # noqa: E402
 
 pytestmark = pytest.mark.unit
 PROGRAM, WHY = native_tool("grid_router")
@@ -154,6 +156,23 @@ def test_tracks_that_are_there_are_used():
     found, after = solve(Bench(20, 10), [pad("A", 2, 2), pad("A", 17, 3), old])
     assert joined(after, "A")
     assert sum(len(p) for *_x, p in found.tracks) <= 4  # a short stub, not a second track
+
+
+@needs_compiler
+def test_tracks_end_at_the_exact_centre_of_a_pad():
+    """Also when the centre lies between the points of the router's grid."""
+    places = {"A": ((2.03, 2.04), (17.57, 9.02)), "B": ((2.03, 8.96), (17.55, 2.07))}
+    shapes = [pad(n, x, y, w=1.6, h=0.5) for n, ends in places.items() for x, y in ends]
+    shapes = [s._replace(center=c) for s, c in zip(shapes, places["A"] + places["B"])]
+    found, after = solve(Bench(20, 12), shapes)
+    found = _to_centers(found, shapes, after[len(shapes) :], RULES, 0.2, 0.2)
+    options = {"clearance": 0.2, "via": 0.6, "drill": 0.3}
+    after = shapes + _as_shapes(found, options, RULES, BOTH)
+    for net, ends in places.items():
+        points = [p for n, _l, _w, pts in found.tracks if n == net for p in pts]
+        assert all(min(dist(p, c) for p in points) < 1e-6 for c in ends)
+        assert joined(after, net)
+    assert _violations(after, RULES, 0.2) == []
 
 
 def test_the_check_after_routing_finds_a_short():

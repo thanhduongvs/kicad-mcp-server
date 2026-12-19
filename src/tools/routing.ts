@@ -30,7 +30,7 @@ export function registerRoutingTools(server: McpServer, callKicadScript: Functio
   // Route trace tool
   server.tool(
     "route_trace",
-    "Route a trace between two XY points on a fixed layer, turning by 45 degrees: when the points are not in line at a multiple of 45 degrees, it draws a straight and a diagonal segment instead of one at an odd angle. Do not build 90-degree corners from several calls: give the two outer points in one call, or run cleanup_short_tracks afterwards to cut them. Read warnings in the reply: they name copper the trace is too close to. WARNING: Does NOT handle layer changes — if start and end are on different copper layers, use route_pad_to_pad instead, which automatically inserts a via.",
+    "Route a trace between two XY points on a fixed layer, turning by 45 degrees: when the points are not in line at a multiple of 45 degrees, it draws a straight and a diagonal segment instead of one at an odd angle. Do not build 90-degree corners from several calls: give the two outer points in one call, or run cleanup_short_tracks afterwards to cut them. A point that lies on a pad of the same net is moved to the centre of that pad. Read warnings in the reply: they name copper the trace is too close to. WARNING: Does NOT handle layer changes — if start and end are on different copper layers, use route_pad_to_pad instead, which automatically inserts a via.",
     {
       start: z
         .object({
@@ -457,7 +457,7 @@ export function registerRoutingTools(server: McpServer, callKicadScript: Functio
   // Merge short jogs into longer segments and cut square corners to 45 degrees
   server.tool(
     "cleanup_short_tracks",
-    "Replace needlessly short track segments (jogs of a few hundredths of a millimetre left by an autorouter or by hand edits) with fewer, longer ones, and cut 90-degree corners to 45 degrees. Run it after autoroute or import_ses, then run refill_zones and run_drc. Every new segment is checked against pads, tracks, vias, holes, rule areas and the board edge; a net that would lose a connection is put back. Vias may shift slightly to make room. Custom rules in a .kicad_dru file are not read, so always finish with run_drc. Edits the board file: close the board in KiCad first. Use dryRun to preview.",
+    "Replace needlessly short track segments (jogs of a few hundredths of a millimetre left by an autorouter or by hand edits) with fewer, longer ones, cut 90-degree corners to 45 degrees, and lead tracks to the centre of their pads. Run it after autoroute or import_ses, then run refill_zones and run_drc. Every new segment is checked against pads, tracks, vias, holes, rule areas and the board edge; a net that would lose a connection is put back. Vias may shift slightly to make room. Custom rules in a .kicad_dru file are not read, so always finish with run_drc. Edits the board file: close the board in KiCad first. Use dryRun to preview.",
     {
       minLength: z
         .number()
@@ -467,6 +467,12 @@ export function registerRoutingTools(server: McpServer, callKicadScript: Functio
         .boolean()
         .optional()
         .describe("Cut corners of 90 degrees or more to 45 degrees (default true)"),
+      padCenters: z
+        .boolean()
+        .optional()
+        .describe(
+          "Lead tracks that stop off-centre on a pad to the centre of the pad (default true). Pads without room for that are listed in offCenterPads",
+        ),
       nets: z.array(z.string()).optional().describe("Only these nets (default: every net)"),
       excludeNets: z
         .array(z.string())

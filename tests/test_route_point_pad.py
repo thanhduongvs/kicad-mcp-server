@@ -62,3 +62,29 @@ def test_missing_component_or_pad_is_named(spec, message) -> None:
 
     with pytest.raises(ValueError, match=message):
         routing._get_point(spec)
+
+
+def _pad_at(x: int, y: int, net: str, half: int = 500_000) -> MagicMock:
+    pad = MagicMock()
+    pad.GetPosition.return_value = MagicMock(x=x, y=y)
+    pad.GetNetname.return_value = net
+    pad.HitTest.side_effect = lambda p: abs(p.x - x) <= half and abs(p.y - y) <= half
+    return pad
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("net, hit", [("SDA", True), (None, True), ("SCL", False)])
+def test_a_point_on_a_pad_moves_to_its_centre(net, hit, monkeypatch) -> None:
+    import commands.routing as module
+
+    monkeypatch.setattr(module.pcbnew, "VECTOR2I", lambda x, y: MagicMock(x=x, y=y))
+    footprint = MagicMock()
+    footprint.Pads.return_value = [_pad_at(1_000_000, 2_000_000, "SDA")]
+    routing = _routing({})
+    routing.board.GetFootprints.return_value = [footprint]
+    moved: list = []
+
+    at = routing._pad_center_at(MagicMock(x=1_300_000, y=1_800_000), 0, net, moved)
+
+    assert (at.x, at.y) == ((1_000_000, 2_000_000) if hit else (1_300_000, 1_800_000))
+    assert len(moved) == int(hit)
