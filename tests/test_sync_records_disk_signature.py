@@ -51,7 +51,7 @@ def project(tmp_path: Path):
 
 def _sync(iface: Any, params: dict) -> dict:
     with (
-        patch("commands.schematic_handlers.pcbnew"),
+        patch("commands.schematic_handlers.pcb"),
         patch("commands.schematic_handlers.preserve_project_settings", lambda p: nullcontext()),
     ):
         return iface._handle_sync_schematic_to_board(params)
@@ -88,7 +88,7 @@ def test_auto_save_after_sync_is_not_refused(project) -> None:
 
     assert _sync(iface, {"schematicPath": str(sch), "boardPath": str(pcb)})["success"]
 
-    with patch("kicad_interface.pcbnew") as mock_pcb:
+    with patch("kicad_interface.pcb") as mock_pcb:
         mock_pcb.SaveBoard.side_effect = lambda p, b: Path(p).write_text("(kicad_pcb ; moved)\n")
         status = iface._auto_save_board()
 

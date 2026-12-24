@@ -64,21 +64,23 @@ class BoardOriginCommands:
             factor = _UNIT_FACTORS[unit]
 
             try:
-                import pcbnew
+                from kicad_api import pcb
+
+                pcb.engine()
             except ImportError as e:
                 return {"success": False, "message": f"pcbnew not available: {e}"}
 
             from utils.project_settings_guard import preserve_project_settings
 
-            vec = pcbnew.VECTOR2I(int(round(x * factor)), int(round(y * factor)))
-            board = pcbnew.LoadBoard(board_path)
+            vec = pcb.VECTOR2I(int(round(x * factor)), int(round(y * factor)))
+            board = pcb.LoadBoard(board_path)
             settings = board.GetDesignSettings()
             if origin_type in ("aux", "both"):
                 settings.SetAuxOrigin(vec)
             if origin_type in ("grid", "both"):
                 settings.SetGridOrigin(vec)
             with preserve_project_settings(board_path):
-                pcbnew.SaveBoard(board_path, board)
+                pcb.SaveBoard(board_path, board)
 
             x_mm = vec.x / 1000000.0
             y_mm = vec.y / 1000000.0
@@ -119,11 +121,13 @@ class BoardOriginCommands:
                 }
 
             try:
-                import pcbnew
+                from kicad_api import pcb
+
+                pcb.engine()
             except ImportError as e:
                 return {"success": False, "message": f"pcbnew not available: {e}"}
 
-            board = pcbnew.LoadBoard(board_path)
+            board = pcb.LoadBoard(board_path)
             settings = board.GetDesignSettings()
             aux = settings.GetAuxOrigin()
             grid = settings.GetGridOrigin()

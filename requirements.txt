@@ -2,7 +2,7 @@
 # Production dependencies only
 
 # KiCAD Python API (IPC / real-time UI sync)
-kicad-python>=0.5.0
+kicad-python>=0.9.3
 
 # S-expression parsing used by the MCP runtime
 sexpdata>=1.0.2

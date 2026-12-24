@@ -305,23 +305,41 @@ if KICAD_BACKEND in ("auto", "ipc"):
         logger.info(f"IPC backend connection failed: {e}")
         ipc_backend = None
 
-# Import the SWIG pcbnew module whenever it isn't explicitly disabled.
-#
-# pcbnew is the *fallback* backend even when IPC is the primary one: an
-# IPC-pinned session that later downgrades to SWIG (GUI busy or closed, or the
-# #223 stale-board safety) still needs pcbnew to load/edit the board. The old
-# `not USE_IPC_BACKEND` guard skipped this import whenever IPC connected at
-# startup, so those later SWIG board ops hit "name 'pcbnew' is not defined" —
-# surfaced to callers as a bogus "dehydrated SWIG proxy that could not be
-# recovered" (schematic/file ops kept working because they never touch pcbnew).
-if KICAD_BACKEND != "ipc":
+# Boards that are not open in the KiCad editor need an engine that opens files: a
+# headless KiCad 11 (kicad-cli api-server), or pcbnew with KiCad 9 and 10. See
+# kicad_api/pcb.py. With the editor connected, pcbnew is loaded only when a command
+# first needs a board that the editor does not have.
+from kicad_api import pcb
+from kicad_api.pcb import is_ipc, is_live
+
+if KICAD_BACKEND == "ipc" and not USE_IPC_BACKEND:
+    try:
+        from kicad_api.pcb_server import headless_cli
+
+        headless = headless_cli()
+    except ImportError:
+        headless = None
+    if headless is None:
+        error_response = {
+            "success": False,
+            "message": "IPC backend requested but not available",
+            "errorDetails": (
+                "KiCAD must be running with IPC API enabled (Preferences > Plugins > "
+                "Enable IPC API Server), or KiCad 11 or later and the kicad-python "
+                "package must be installed."
+            ),
+        }
+        print(json.dumps(error_response))
+        sys.exit(1)
+
+if pcb.default_engine() == "ipc":
+    logger.info("Board files are opened through the IPC API; pcbnew is not used")
+elif not USE_IPC_BACKEND:
     # Import KiCAD's Python API (SWIG)
     try:
-        logger.info("Importing pcbnew module (SWIG backend / fallback)...")
-        import pcbnew  # type: ignore
-
-        logger.info(f"Successfully imported pcbnew module from: {pcbnew.__file__}")
-        # Deferred — GetBuildVersion() triggers 55-65 s wxApp init on macOS.
+        logger.info("Importing pcbnew module (KiCad 9/10 file engine)...")
+        logger.info(f"Successfully imported pcbnew module from: {pcb.engine().__file__}")
+        # Deferred: GetBuildVersion() triggers 55-65 s wxApp init on macOS.
         # The _warmup handler pays this cost during startup (not on first tool call).
         logger.warning("Using SWIG backend - changes require manual reload in KiCAD UI")
     except ImportError as e:
@@ -358,22 +376,17 @@ Linux Troubleshooting:
 
         logger.error(help_message)
 
-        # A missing pcbnew is fatal only when there is no working IPC backend.
-        # If IPC connected, keep running IPC-only rather than killing the whole
-        # server — board SWIG fallback just won't be available.
-        if USE_IPC_BACKEND:
-            logger.warning(
-                "pcbnew (SWIG) could not be imported, but the IPC backend is "
-                "active — continuing IPC-only; SWIG board fallback is unavailable"
-            )
-        else:
-            error_response = {
-                "success": False,
-                "message": "Failed to import pcbnew module - KiCAD Python API not found",
-                "errorDetails": f"Error: {str(e)}\n\n{help_message}\n\nPython sys.path:\n{chr(10).join(sys.path)}",
-            }
-            print(json.dumps(error_response))
-            sys.exit(1)
+        error_response = {
+            "success": False,
+            "message": "Failed to import pcbnew module - KiCAD Python API not found",
+            "errorDetails": (
+                f"Error: {str(e)}\n\nKiCad 11 and later do not need pcbnew, but do need "
+                f"kicad-cli and the kicad-python package.\n{help_message}\n\n"
+                f"Python sys.path:\n{chr(10).join(sys.path)}"
+            ),
+        }
+        print(json.dumps(error_response))
+        sys.exit(1)
     except Exception as e:
         logger.error(f"Unexpected error importing pcbnew: {e}")
         logger.error(traceback.format_exc())
@@ -384,16 +397,6 @@ Linux Troubleshooting:
         }
         print(json.dumps(error_response))
         sys.exit(1)
-
-# If IPC-only mode requested but not available, exit with error
-elif KICAD_BACKEND == "ipc" and not USE_IPC_BACKEND:
-    error_response = {
-        "success": False,
-        "message": "IPC backend requested but not available",
-        "errorDetails": "KiCAD must be running with IPC API enabled. Enable at: Preferences > Plugins > Enable IPC API Server",
-    }
-    print(json.dumps(error_response))
-    sys.exit(1)
 
 # Import command handlers
 try:
@@ -416,14 +419,16 @@ try:
     from commands.eagle import EagleCommands
     from commands.export import ExportCommands
     from commands.find_duplicate_symbols import find_duplicate_symbols
+    from commands.finish_layout import finish_layout
     from commands.footprint import FootprintCreator
     from commands.freerouting import FreeroutingCommands
-    from commands.gui_driver import GuiDriverCommands
-    from commands.finish_layout import finish_layout
     from commands.grid_route import GridRouteCommands
+    from commands.gui_driver import GuiDriverCommands
     from commands.hierarchical_place import HierarchicalPlaceCommands
+    from commands.impedance import ImpedanceCommands
     from commands.jlcpcb import JLCPCBClient, test_jlcpcb_connection
     from commands.jlcpcb_parts import JLCPCBPartsManager
+    from commands.layout_rules import get_layout_rules, refuse_by_rules, set_layout_rules
     from commands.library import (
         LibraryCommands,
     )
@@ -440,8 +445,6 @@ try:
     from commands.pcb_import import PcbImportCommands
     from commands.project import ProjectCommands
     from commands.routing import RoutingCommands
-    from commands.impedance import ImpedanceCommands
-    from commands.layout_rules import get_layout_rules, refuse_by_rules, set_layout_rules
     from commands.schematic import SchematicLoadError, SchematicManager
     from commands.schematic_batch import SchematicBatchCommands
     from commands.schematic_declutter import SchematicDeclutterCommands
@@ -459,9 +462,9 @@ try:
     from commands.symbol_pins import SymbolPinCommands
     from commands.symbol_repair import SymbolRepairCommands
     from commands.symbol_schematic import SymbolSchematicCommands
+    from commands.track_cleanup import TrackCleanupCommands
     from commands.update_symbol_from_library import update_symbol_from_library
     from commands.validate_kicad_files import validate_schematic, validate_symbol_library
-    from commands.track_cleanup import TrackCleanupCommands
     from commands.variant_bom import export_variant_bom
     from commands.variant_components import get_component_variant, set_component_variant
     from commands.variant_registry import create_variant, list_variants
@@ -520,6 +523,7 @@ class KiCADInterface(SchematicHandlersMixin):
 
         # Initialize command handlers
         self.project_commands = ProjectCommands(self.board)
+        self.project_commands.open_live = self._open_live_board
         self.board_commands = BoardCommands(self.board)
         self.board_origin_commands = BoardOriginCommands()
         self.component_commands = ComponentCommands(self.board, self.footprint_library)
@@ -1211,7 +1215,14 @@ class KiCADInterface(SchematicHandlersMixin):
         # through handle_command("save_project", ...). Preserve the backend
         # selected by that nested dispatch instead of relabelling an IPC save
         # as SWIG at the outer command boundary.
-        return result.get("_backend", "swig")
+        return result.get("_backend") or self._file_backend()
+
+    def _file_backend(self) -> str:
+        """Label of what edits ``self.board``: the editor, a headless KiCad 11, or pcbnew."""
+        board = getattr(self, "board", None)
+        if is_live(board):
+            return "ipc"
+        return "ipc-headless" if is_ipc(board) else "swig"
 
     def handle_command(self, command: str, params: Dict[str, Any]) -> Dict[str, Any]:
         """Run a command with the board's layout rules file behind it.
@@ -1295,7 +1306,20 @@ class KiCADInterface(SchematicHandlersMixin):
             if refusal:
                 return refusal
 
+            board = getattr(self, "board", None)
+            pcb.use(board)
+            if is_live(board):
+                if self._ipc_session_alive():
+                    self.board.refresh()  # the user may have edited it since
+                elif command not in self.IPC_CAPABLE_COMMANDS:
+                    self._downgrade_session_to_swig()
+                    pcb.use(self.board)
+
             live_board_access = self._live_board_access(command, params)
+            if live_board_access:
+                result = self._run_on_live_board(command, params, live_board_access)
+                if result is not None:
+                    return result
             if live_board_access == "edit":
                 return self._live_board_refusal(command)
 
@@ -1505,7 +1529,9 @@ class KiCADInterface(SchematicHandlersMixin):
                         # lifetime (#223). Reports the pin on the result so
                         # callers can see which backend owns the session.
                         self._pin_session_backend(self._current_board_path())
-                        result["_backend"] = self.session_backend
+                        result["_backend"] = (
+                            "ipc" if self.session_backend == "ipc" else self._file_backend()
+                        )
                         result["_realtime"] = self.session_backend == "ipc"
                         result["sessionBackend"] = self.session_backend
                     elif command == "save_project":
@@ -1753,6 +1779,106 @@ class KiCADInterface(SchematicHandlersMixin):
         if self._ipc_owns_live_board(target) and self._ipc_session_alive():
             return access
         return None
+
+    # Commands that work on ``self.board`` alone, so they can run on the board in the
+    # editor. The others write project files or the board file, or run kicad-cli on it.
+    _LIVE_BOARD_COMMANDS = {
+        "add_gnd_stitching_vias",
+        "align_components",
+        "audit_via_nets",
+        "batch_move_components",
+        "check_courtyard_overlaps",
+        "check_placement_clearance",
+        "cleanup_short_tracks",
+        "clear_board_outline",
+        "copy_routing_pattern",
+        "delete_graphic",
+        "duplicate_component",
+        "estimate_airwire_lengths",
+        "find_component",
+        "get_board_extents",
+        "get_component_geometry",
+        "get_net_pads",
+        "get_pad_position",
+        "get_pads",
+        "get_ratsnest",
+        "group_components",
+        "list_graphics",
+        "move_footprint_text",
+        "query_zones",
+        "replace_board_outline",
+        "route_board",
+        "route_differential_pair",
+        "spread_components",
+        "suggest_placement",
+        "update_graphic",
+    }
+    # The same, but they load footprints from a library, which takes KiCad 11.
+    _LIVE_LIBRARY_COMMANDS = {"edit_component", "place_component_array"}
+
+    def _run_on_live_board(
+        self, command: str, params: Dict[str, Any], access: str
+    ) -> Optional[Dict[str, Any]]:
+        """Run a command on the board open in KiCad, as one undo step.
+
+        None when the command cannot run there; the caller then refuses an edit and
+        answers a read from the file.
+        """
+        if command not in self._LIVE_BOARD_COMMANDS and not (
+            command in self._LIVE_LIBRARY_COMMANDS and pcb.default_engine() == "ipc"
+        ):
+            return None
+        handler = self.command_routes.get(command)
+        target = next((params[k] for k in self._BOARD_TARGET_PARAMS if params.get(k)), None)
+        path = target or self._authoritative_board_path()
+        if handler is None or not path:
+            return None
+        previous = self.board
+        board = previous if is_live(previous) else self._open_live_board(str(path))
+        if board is None:
+            return None
+        try:
+            self.board = board
+            pcb.use(board)
+            self._update_command_handlers()
+            result = handler(params)
+            if access == "edit" and result.get("success") and not result.get("dryRun"):
+                rewritten = board.changed_footprints()
+                board.flush(f"MCP: {command}")
+                self._warn_rewritten_footprints(rewritten, result)
+            else:
+                board.discard()
+        except Exception as e:  # noqa: BLE001
+            board.discard()
+            logger.error(f"{command} on the live board failed: {traceback.format_exc()}")
+            if access == "read":
+                return None
+            return {
+                "success": False,
+                "message": f"{command} could not be done on the board open in KiCad",
+                "errorDetails": str(e),
+                "boardOpenInKicad": True,
+                "_backend": "ipc",
+                "_realtime": True,
+            }
+        finally:
+            self.board = previous
+            pcb.use(previous)
+            self._update_command_handlers()
+        result["_backend"], result["_realtime"] = "ipc", True
+        return result
+
+    def _warn_rewritten_footprints(self, references: List[str], result: Dict[str, Any]) -> None:
+        """The #569 warning for footprints sent back whole."""
+        from kicad_api.ipc_backend import footprint_update_loss_warning
+
+        if not references:
+            return
+        warning = footprint_update_loss_warning(
+            self.ipc_backend.running_kicad_version(), references
+        )
+        if warning:
+            result.setdefault("warnings", []).append(warning)
 
     def _live_board_refusal(self, command: str) -> Dict[str, Any]:
         """Reply for a board edit that has no IPC route while IPC owns the live board."""
@@ -2218,6 +2344,11 @@ class KiCADInterface(SchematicHandlersMixin):
         if not self.board:
             return {"saved": False, "skipped": "no board loaded"}
 
+        if is_live(self.board):
+            # The edit goes to the editor, as one undo step. Saving stays with the user.
+            self.board.flush()
+            return {"saved": False, "skipped": "the board is open in KiCad; save it there"}
+
         try:
             board_path = self.board.GetFileName()
         except Exception as e:
@@ -2287,7 +2418,7 @@ class KiCADInterface(SchematicHandlersMixin):
         # Write the board.
         try:
             with preserve_project_settings(board_path):
-                pcbnew.SaveBoard(board_path, self.board)
+                pcb.SaveBoard(board_path, self.board)
             logger.debug(f"Auto-saved board to: {board_path}")
             self._board_disk_signature = self._disk_signature(board_path)
         except Exception as e:
@@ -2492,6 +2623,23 @@ class KiCADInterface(SchematicHandlersMixin):
         self._record_board_signature()
         return True
 
+    def _open_live_board(self, path: str) -> Optional[Any]:
+        """The board at ``path`` as it is in the KiCad editor, or None if not open there."""
+        if not (
+            self._session_allows_ipc()
+            and getattr(self, "use_ipc", False)
+            and self._ipc_session_alive()
+            and self._ipc_board_path_matches(path)
+        ):
+            return None
+        try:
+            board = pcb.live_board(self.ipc_backend._kicad, path)
+        except Exception as e:  # noqa: BLE001 - the file is still there to read
+            logger.warning(f"Could not use the board open in KiCad, reading its file: {e}")
+            return None
+        logger.info(f"Using the board open in KiCad: {path}")
+        return board
+
     def _safe_load_board(self, path: str) -> Optional[Any]:
         """Load a board from disk, recovering from SWIG dehydration if pcbnew is broken.
 
@@ -2500,9 +2648,12 @@ class KiCADInterface(SchematicHandlersMixin):
         is impossible (caller must surface a real failure rather than fake
         success).
         """
-        global pcbnew
+        live = self._open_live_board(path)
+        if live is not None:
+            return live
+        pcb.use()
         try:
-            board = pcbnew.LoadBoard(path)
+            board = pcb.LoadBoard(path)
         except Exception as e:
             logger.error(f"LoadBoard({path!r}) raised: {e}")
             return None
@@ -2517,13 +2668,13 @@ class KiCADInterface(SchematicHandlersMixin):
         try:
             import importlib
 
-            pcbnew = importlib.reload(pcbnew)
+            importlib.reload(pcb.engine())
         except Exception as e:
             logger.error(f"pcbnew module reload failed: {e}")
             return None
 
         try:
-            board = pcbnew.LoadBoard(path)
+            board = pcb.LoadBoard(path)
         except Exception as e:
             logger.error(f"LoadBoard retry after pcbnew reload failed: {e}")
             return None
@@ -2653,7 +2804,7 @@ class KiCADInterface(SchematicHandlersMixin):
             "message": f"Opened board: {os.path.basename(board_path)}",
             "boardPath": board_path,
             "sessionBackend": self.session_backend,
-            "_backend": self.session_backend,
+            "_backend": "ipc" if self.session_backend == "ipc" else self._file_backend(),
         }
 
     def _handle_reload_board(self, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -2769,6 +2920,9 @@ class KiCADInterface(SchematicHandlersMixin):
         if getattr(self, "session_backend", None) == "ipc" and not self._ipc_session_alive():
             self._downgrade_session_to_swig()
 
+        if is_live(self.board):  # _run_on_live_board sends the moves as one undo step
+            return self.component_commands.batch_move_components({**params, "_deferSave": True})
+
         # The IPC BoardAPI currently exposes only single-component moves, each
         # with its own commit. Falling through to ComponentCommands here would
         # mutate the stale SWIG copy while an IPC session owns the live board.
@@ -2832,10 +2986,10 @@ class KiCADInterface(SchematicHandlersMixin):
             }
         try:
             Path(board_path).parent.mkdir(parents=True, exist_ok=True)
-            board = pcbnew.BOARD()
+            board = pcb.BOARD()
             board.SetFileName(board_path)
             board.GetTitleBlock().SetTitle(Path(board_path).stem)
-            pcbnew.SaveBoard(board_path, board)
+            pcb.SaveBoard(board_path, board)
             self.board = board
             self._update_command_handlers()
             self._record_board_signature()
@@ -3478,11 +3632,13 @@ class KiCADInterface(SchematicHandlersMixin):
 
     def _handle_create_symbol(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Create a new symbol in a .kicad_sym library."""
-        logger.info(f"create_symbol: {params.get('name')} in {params.get('libraryPath')}")
+        logger.info(
+            f"create_symbol: {params.get('name')} in {params.get('libraryPath') or 'default library'}"
+        )
         try:
             creator = SymbolCreator()
             return creator.create_symbol(
-                library_path=params.get("libraryPath", ""),
+                library_path=params.get("libraryPath") or "",
                 name=params.get("name", ""),
                 reference_prefix=params.get("referencePrefix", "U"),
                 description=params.get("description", ""),
@@ -3734,7 +3890,7 @@ class KiCADInterface(SchematicHandlersMixin):
         netinfo = board.GetNetInfo()
         nets_map = netinfo.NetsByName()
         if not nets_map.has_key(net_name):
-            net_item = pcbnew.NETINFO_ITEM(board, net_name)
+            net_item = pcb.NETINFO_ITEM(board, net_name)
             board.Add(net_item)
             netinfo = board.GetNetInfo()
             nets_map = netinfo.NetsByName()
@@ -6094,6 +6250,16 @@ class KiCADInterface(SchematicHandlersMixin):
                     "errorDetails": "Load or create a board first",
                 }
 
+            if is_ipc(self.board):
+                # KiCad fills in a process of its own, so a crash there is not ours.
+                pcb.ZONE_FILLER(self.board).Fill(self.board.Zones())
+                zone_count = self.board.GetAreaCount()
+                return {
+                    "success": True,
+                    "message": f"Zones refilled successfully ({zone_count} zones)",
+                    "zoneCount": zone_count,
+                }
+
             # First save the board so the subprocess can load it fresh
             board_path = self.board.GetFileName()
             if not board_path:
@@ -6109,26 +6275,19 @@ class KiCADInterface(SchematicHandlersMixin):
             # Run pcbnew zone fill in an isolated subprocess to prevent crashes
             import subprocess
             import sys
-            import textwrap
 
-            script = textwrap.dedent(f"""
-import pcbnew, sys
-board = pcbnew.LoadBoard({repr(board_path)})
-filler = pcbnew.ZONE_FILLER(board)
-filler.Fill(board.Zones())
-board.Save({repr(board_path)})
-print("ok")
-""")
+            from kicad_api.pcb_legacy import FILL_SCRIPT
+
             try:
                 result = subprocess.run(
-                    [sys.executable, "-c", script],
+                    [sys.executable, "-c", FILL_SCRIPT, board_path],
                     capture_output=True,
                     text=True,
                     timeout=60,
                     stdin=subprocess.DEVNULL,
                     creationflags=windows_no_console_flags(),
                 )
-                if result.returncode == 0 and "ok" in result.stdout:
+                if result.returncode == 0:
                     # Reload board after subprocess modified it
                     reloaded = self._safe_load_board(board_path)
                     if reloaded is None:
@@ -7636,14 +7795,19 @@ print("ok")
 
         start = time.monotonic()
         try:
+            if pcb.default_engine() == "legacy" and USE_IPC_BACKEND:
+                # The editor serves the boards; pcbnew may never be needed.
+                return {"success": True, "version": self.ipc_backend.get_version(), "elapsed_s": 0}
             # pcbnew.BOARD() triggers wxApp creation on macOS.
             # GetBuildVersion() alone is too cheap — it doesn't
             # force the wxWidgets event loop to materialise.
-            board = pcbnew.BOARD()
+            board = pcb.BOARD()
+            if is_ipc(board):
+                board.close()
             del board
-            ver = pcbnew.GetBuildVersion()
+            ver = pcb.GetBuildVersion()
             elapsed = time.monotonic() - start
-            logger.info(f"Warm-up complete: pcbnew {ver} ({elapsed:.1f}s)")
+            logger.info(f"Warm-up complete: KiCad {ver} ({elapsed:.1f}s)")
             return {"success": True, "version": ver, "elapsed_s": round(elapsed, 1)}
         except Exception as exc:
             elapsed = time.monotonic() - start
@@ -7665,7 +7829,11 @@ print("ok")
             "message": (
                 "Using IPC backend with real-time UI sync"
                 if status["backend"] == "ipc"
-                else "Using SWIG backend (requires manual reload)"
+                else (
+                    "Using a headless KiCad over IPC for board files; KiCad windows need a reload"
+                    if pcb.default_engine() == "ipc"
+                    else "Using SWIG backend (requires manual reload)"
+                )
             ),
         }
 

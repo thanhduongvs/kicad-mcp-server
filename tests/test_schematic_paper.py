@@ -172,7 +172,7 @@ def test_create_schematic_rejects_unknown_paper_before_writing(tmp_path: Path) -
 
 def test_create_project_paper_param(tmp_path: Path) -> None:
     mod = _load("project_module_paper", "project.py")
-    with patch.object(mod, "pcbnew", MagicMock()):
+    with patch.object(mod, "pcb", MagicMock()):
         result = mod.ProjectCommands().create_project(
             {"name": "big", "path": str(tmp_path), "paper": "A3", "portrait": True}
         )
@@ -182,7 +182,7 @@ def test_create_project_paper_param(tmp_path: Path) -> None:
 
 def test_create_project_rejects_unknown_paper_before_writing(tmp_path: Path) -> None:
     mod = _load("project_module_paper_bad", "project.py")
-    with patch.object(mod, "pcbnew", MagicMock()):
+    with patch.object(mod, "pcb", MagicMock()):
         result = mod.ProjectCommands().create_project(
             {"name": "bad", "path": str(tmp_path), "paper": "A6"}
         )

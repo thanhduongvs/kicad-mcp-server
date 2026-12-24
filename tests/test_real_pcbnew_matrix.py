@@ -208,7 +208,7 @@ def test_export_svg_writes_the_file_it_reports(tmp_path: Path) -> None:
 
     assert result["success"] is True, result
     svg = Path(result["file"]["path"])
-    assert svg.name == "plot_smoke-board.svg"
+    assert svg.name in ("plot_smoke-board.svg", "board.svg")  # pcbnew, kicad-cli
     assert svg.is_file()
     assert "</svg>" in svg.read_text()  # ClosePlot() finished the document
 
@@ -221,7 +221,7 @@ def test_export_pdf_writes_the_file_it_reports(tmp_path: Path) -> None:
 
     assert result["success"] is True, result
     pdf = Path(result["file"]["path"])
-    assert pdf.name == "plot_smoke-board.pdf"
+    assert pdf.name in ("plot_smoke-board.pdf", "board.pdf")  # pcbnew, kicad-cli
     assert pdf.read_bytes().startswith(b"%PDF")
 
 

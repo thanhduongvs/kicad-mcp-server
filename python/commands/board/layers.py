@@ -2,10 +2,12 @@
 Board layer command implementations for KiCAD interface
 """
 
+from __future__ import annotations
+
 import logging
 from typing import Any, Dict, Optional
 
-import pcbnew
+from kicad_api import pcb
 
 logger = logging.getLogger("kicad_interface")
 
@@ -13,7 +15,7 @@ logger = logging.getLogger("kicad_interface")
 class BoardLayerCommands:
     """Handles board layer operations"""
 
-    def __init__(self, board: Optional[pcbnew.BOARD] = None):
+    def __init__(self, board: Optional[pcb.BOARD] = None):
         """Initialize with optional board instance"""
         self.board = board
 
@@ -98,7 +100,7 @@ class BoardLayerCommands:
                             f"{self._MAX_INNER_LAYERS + 2} copper layers."
                         ),
                     }
-                layer_id = pcbnew.In1_Cu + (ordinal - 1) * 2
+                layer_id = pcb.In1_Cu + (ordinal - 1) * 2
 
                 # SetCopperLayerCount enables the inner layers AND gives them
                 # their canonical names — no manual naming needed for the
@@ -112,9 +114,9 @@ class BoardLayerCommands:
                 if needed_count > self.board.GetCopperLayerCount():
                     self.board.SetCopperLayerCount(needed_count)
             elif position == "top":
-                layer_id = pcbnew.F_Cu
+                layer_id = pcb.F_Cu
             elif position == "bottom":
-                layer_id = pcbnew.B_Cu
+                layer_id = pcb.B_Cu
             else:
                 return {
                     "success": False,
@@ -224,7 +226,7 @@ class BoardLayerCommands:
                 }
 
             layers = []
-            for layer_id in range(pcbnew.PCB_LAYER_ID_COUNT):
+            for layer_id in range(pcb.PCB_LAYER_ID_COUNT):
                 if self.board.IsLayerEnabled(layer_id):
                     layers.append(
                         {
@@ -245,20 +247,20 @@ class BoardLayerCommands:
     def _get_layer_type(self, type_name: str) -> int:
         """Convert layer type name to KiCAD layer type constant"""
         type_map = {
-            "copper": pcbnew.LT_SIGNAL,
-            "technical": pcbnew.LT_SIGNAL,
-            "user": pcbnew.LT_SIGNAL,  # LT_USER removed in KiCAD 9.0, use LT_SIGNAL instead
-            "signal": pcbnew.LT_SIGNAL,
+            "copper": pcb.LT_SIGNAL,
+            "technical": pcb.LT_SIGNAL,
+            "user": pcb.LT_SIGNAL,  # LT_USER removed in KiCAD 9.0, use LT_SIGNAL instead
+            "signal": pcb.LT_SIGNAL,
         }
-        return type_map.get(type_name.lower(), pcbnew.LT_SIGNAL)
+        return type_map.get(type_name.lower(), pcb.LT_SIGNAL)
 
     def _get_layer_type_name(self, type_id: int) -> str:
         """Convert KiCAD layer type constant to name"""
         type_map = {
-            pcbnew.LT_SIGNAL: "signal",
-            pcbnew.LT_POWER: "power",
-            pcbnew.LT_MIXED: "mixed",
-            pcbnew.LT_JUMPER: "jumper",
+            pcb.LT_SIGNAL: "signal",
+            pcb.LT_POWER: "power",
+            pcb.LT_MIXED: "mixed",
+            pcb.LT_JUMPER: "jumper",
         }
         # Note: LT_USER was removed in KiCAD 9.0
         return type_map.get(type_id, "unknown")

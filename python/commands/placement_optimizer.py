@@ -42,8 +42,8 @@ import logging
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-import pcbnew
 from commands.placement_spread import _drilled, _flipped, _pad_box
+from kicad_api import pcb
 from utils.place_spread import Part, Spreader, turn_box
 from utils.placement_rules import default_grid, default_spacing
 
@@ -251,7 +251,7 @@ class PlacementOptimizerCommands:
             if apply:
                 for ref, (px, py, rot) in proposals.items():
                     fp = nodes[ref]["fp"]
-                    fp.SetPosition(pcbnew.VECTOR2I(pcbnew.FromMM(px), pcbnew.FromMM(py)))
+                    fp.SetPosition(pcb.VECTOR2I(pcb.FromMM(px), pcb.FromMM(py)))
                     fp.SetOrientationDegrees(rot)
                 applied = True
 
@@ -308,7 +308,7 @@ class PlacementOptimizerCommands:
             return None
         x1, y1, x2, y2 = bbox
         anchor = fp.GetPosition()
-        ax, ay = pcbnew.ToMM(anchor.x), pcbnew.ToMM(anchor.y)
+        ax, ay = pcb.ToMM(anchor.x), pcb.ToMM(anchor.y)
         angle0 = fp.GetOrientationDegrees()
 
         # Courtyard center expressed in the footprint's *local* (un-rotated)
@@ -331,8 +331,8 @@ class PlacementOptimizerCommands:
             if code <= 0:
                 continue
             pp = pad.GetPosition()
-            wx = pcbnew.ToMM(pp.x - anchor.x)
-            wy = pcbnew.ToMM(pp.y - anchor.y)
+            wx = pcb.ToMM(pp.x - anchor.x)
+            wy = pcb.ToMM(pp.y - anchor.y)
             lx, ly = self._opt_rot(wx, wy, -angle0)
             pads.append((code, lx, ly))
 
@@ -819,10 +819,10 @@ class PlacementOptimizerCommands:
             box = self.board.GetBoardEdgesBoundingBox()
             if box.GetWidth() > 0 and box.GetHeight() > 0:
                 return (
-                    pcbnew.ToMM(box.GetLeft()),
-                    pcbnew.ToMM(box.GetTop()),
-                    pcbnew.ToMM(box.GetRight()),
-                    pcbnew.ToMM(box.GetBottom()),
+                    pcb.ToMM(box.GetLeft()),
+                    pcb.ToMM(box.GetTop()),
+                    pcb.ToMM(box.GetRight()),
+                    pcb.ToMM(box.GetBottom()),
                 )
         except Exception:  # noqa: BLE001
             pass

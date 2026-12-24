@@ -77,7 +77,7 @@ def _pad_at(x: int, y: int, net: str, half: int = 500_000) -> MagicMock:
 def test_a_point_on_a_pad_moves_to_its_centre(net, hit, monkeypatch) -> None:
     import commands.routing as module
 
-    monkeypatch.setattr(module.pcbnew, "VECTOR2I", lambda x, y: MagicMock(x=x, y=y))
+    monkeypatch.setattr(module.pcb, "VECTOR2I", lambda x, y: MagicMock(x=x, y=y))
     footprint = MagicMock()
     footprint.Pads.return_value = [_pad_at(1_000_000, 2_000_000, "SDA")]
     routing = _routing({})

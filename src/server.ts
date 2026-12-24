@@ -499,11 +499,12 @@ export class KiCADMcpServer {
       errors.push("Project not built. Run: npm run build");
     }
 
-    // Try to test pcbnew import (quick validation)
+    // Check that this Python can open boards: through a headless KiCad 11, or pcbnew before
     if (pythonExecutableAvailable && existsSync(this.kicadScriptPath)) {
-      logger.info("Validating pcbnew module access...");
+      logger.info("Validating access to KiCad...");
 
-      const testCommand = `"${pythonExe}" -c "import pcbnew; print('OK')"`;
+      const checkScript = join(dirname(this.kicadScriptPath), "utils", "check_engine.py");
+      const testCommand = `"${pythonExe}" "${checkScript}"`;
 
       try {
         const { stdout, stderr } = await new Promise<{
@@ -513,7 +514,7 @@ export class KiCADMcpServer {
           exec(
             testCommand,
             {
-              timeout: 5000,
+              timeout: 15000,
               env: { ...process.env },
               windowsHide: true,
             },
@@ -528,7 +529,7 @@ export class KiCADMcpServer {
         });
 
         if (!stdout.includes("OK")) {
-          errors.push("pcbnew module import test failed");
+          errors.push("KiCad board access test failed");
           errors.push(`Output: ${stdout}`);
           errors.push(`Errors: ${stderr}`);
 
@@ -545,10 +546,11 @@ export class KiCADMcpServer {
             errors.push("4. See: docs/WINDOWS_TROUBLESHOOTING.md");
           }
         } else {
-          logger.info("✓ pcbnew module validated successfully");
+          logger.info(`✓ KiCad access validated: ${stdout.trim()}`);
         }
       } catch (error: any) {
-        errors.push(`pcbnew validation failed: ${error.message}`);
+        errors.push(`KiCad board access test failed: ${error.message}`);
+        errors.push("KiCad 11 needs kicad-cli and kicad-python 0.9.3+; KiCad 9/10 need pcbnew.");
 
         if (isWindows) {
           errors.push("");
@@ -890,7 +892,7 @@ export class KiCADMcpServer {
         resolve: (result: any) => {
           clearTimeout(timeoutHandle);
           if (result?.success) {
-            logger.info(`Warm-up succeeded: pcbnew ${result.version} (${result.elapsed_s}s)`);
+            logger.info(`Warm-up succeeded: KiCad ${result.version} (${result.elapsed_s}s)`);
           } else {
             logger.warn(`Warm-up returned failure: ${result?.message || "unknown"} — continuing`);
           }

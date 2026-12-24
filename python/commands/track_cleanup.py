@@ -8,7 +8,6 @@ import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-import pcbnew
 from commands.analysis_geom import (
     NM_PER_MM,
     as_int,
@@ -18,6 +17,7 @@ from commands.analysis_geom import (
     iter_board_items,
     no_board,
 )
+from kicad_api import pcb
 from utils.board_items import delete_board_item
 from utils.layout_rules import net_matches
 from utils.project_rules import ProjectRules
@@ -43,7 +43,7 @@ def _pt(position: Any) -> Pt:
 
 
 def _vec(p: Pt) -> Any:
-    return pcbnew.VECTOR2I(int(round(p[0] * NM_PER_MM)), int(round(p[1] * NM_PER_MM)))
+    return pcb.VECTOR2I(int(round(p[0] * NM_PER_MM)), int(round(p[1] * NM_PER_MM)))
 
 
 def _uuid(item: Any) -> str:
@@ -69,7 +69,7 @@ def _outlines(poly: Any) -> List[Tuple[Pt, ...]]:
 
 
 def _pad_polygons(pad: Any, layer: int) -> List[Tuple[Pt, ...]]:
-    poly = pcbnew.SHAPE_POLY_SET()
+    poly = pcb.SHAPE_POLY_SET()
     pad.TransformShapeToPolygon(poly, layer, 0, CURVE_ERROR)
     return _outlines(poly)
 
@@ -116,7 +116,7 @@ def _arc_chords(arc: Any) -> List[Tuple[Pt, Pt]]:
 
 def _board_outline(board: Any) -> Any:
     """Board outline polygons. KiCad 10 added a required argument."""
-    outline = pcbnew.SHAPE_POLY_SET()
+    outline = pcb.SHAPE_POLY_SET()
     try:
         found = board.GetBoardPolygonOutlines(outline, False)
     except TypeError:
@@ -269,7 +269,7 @@ class TrackCleanupCommands:
                 if far(pad):
                     continue
                 where = _pt(pad.GetPosition())
-                if pad.GetAttribute() == pcbnew.PAD_ATTRIB_NPTH:
+                if pad.GetAttribute() == pcb.PAD_ATTRIB_NPTH:
                     size = pad.GetDrillSize()
                     gap = max(_mm(settings.m_HoleClearance), floor)
                     items.append(
@@ -478,7 +478,7 @@ class TrackCleanupCommands:
                 track.SetWidth(int(round(seg.width * NM_PER_MM)))
                 changed = True
             for seg in change["add"]:
-                track = pcbnew.PCB_TRACK(self.board)
+                track = pcb.PCB_TRACK(self.board)
                 track.SetStart(_vec(seg.a))
                 track.SetEnd(_vec(seg.b))
                 track.SetWidth(int(round(seg.width * NM_PER_MM)))

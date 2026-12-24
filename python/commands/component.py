@@ -2,6 +2,8 @@
 Component-related command implementations for KiCAD interface
 """
 
+from __future__ import annotations
+
 import base64
 import logging
 import math
@@ -9,10 +11,10 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-import pcbnew
 from commands.library import LibraryManager
 from commands.placement_optimizer import PlacementOptimizerCommands
 from commands.placement_spread import PlacementSpreadCommands
+from kicad_api import pcb
 from utils.board_items import delete_board_item
 from utils.placement_rules import default_grid, snap_position
 
@@ -153,7 +155,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
     """Handles component-related KiCAD operations"""
 
     def __init__(
-        self, board: Optional[pcbnew.BOARD] = None, library_manager: Optional[LibraryManager] = None
+        self, board: Optional[pcb.BOARD] = None, library_manager: Optional[LibraryManager] = None
     ):
         """Initialize with optional board instance and library manager"""
         self.board = board
@@ -191,7 +193,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             # so resolve the side by layer ID: GetLayerID() accepts both the
             # canonical and the board's own name.
             layer_id = self.board.GetLayerID(layer)
-            if layer_id not in (pcbnew.F_Cu, pcbnew.B_Cu):
+            if layer_id not in (pcb.F_Cu, pcb.B_Cu):
                 return {
                     "success": False,
                     "message": "Invalid layer",
@@ -235,7 +237,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
                 }
 
             # Load the footprint
-            module = pcbnew.FootprintLoad(library_path, footprint_name)
+            module = pcb.FootprintLoad(library_path, footprint_name)
             if not module:
                 return {
                     "success": False,
@@ -252,7 +254,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             )  # mm, mil, or inch to nm
             x_nm = int(round(position["x"] * scale))
             y_nm = int(round(position["y"] * scale))
-            module.SetPosition(pcbnew.VECTOR2I(x_nm, y_nm))
+            module.SetPosition(pcb.VECTOR2I(x_nm, y_nm))
 
             # Set reference if provided
             if reference:
@@ -272,15 +274,15 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
                     # Use the library_nickname we already have from loading
                     lib_name = library_nickname
                     fp_name = footprint
-                fpid = pcbnew.LIB_ID(lib_name, fp_name)
+                fpid = pcb.LIB_ID(lib_name, fp_name)
                 module.SetFPID(fpid)
             else:
                 # Use the footprint we just loaded
-                fpid = pcbnew.LIB_ID(library_nickname, footprint_name)
+                fpid = pcb.LIB_ID(library_nickname, footprint_name)
                 module.SetFPID(fpid)
 
             # Set rotation (KiCAD 9.0 uses EDA_ANGLE)
-            angle = pcbnew.EDA_ANGLE(rotation, pcbnew.DEGREES_T)
+            angle = pcb.EDA_ANGLE(rotation, pcb.DEGREES_T)
             module.SetOrientation(angle)
 
             # Add to board first — Flip() requires board context in KiCAD 9
@@ -288,7 +290,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
 
             # Flip to B.Cu after add (board context needed, otherwise hangs 30s).
             # SetLayer() alone would leave the pads and graphics on the front.
-            if layer_id == pcbnew.B_Cu:
+            if layer_id == pcb.B_Cu:
                 if not module.IsFlipped():
                     module.Flip(module.GetPosition(), False)
 
@@ -328,9 +330,9 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
         GetLayerID() accepts both the canonical and the board's own name.
         """
         layer_id = self.board.GetLayerID(layer)
-        if layer_id == pcbnew.B_Cu:
+        if layer_id == pcb.B_Cu:
             return True
-        if layer_id == pcbnew.F_Cu:
+        if layer_id == pcb.F_Cu:
             return False
         return None
 
@@ -384,11 +386,11 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             )  # mm, mil, or inch to nm
             x_nm = int(round(position["x"] * scale))
             y_nm = int(round(position["y"] * scale))
-            module.SetPosition(pcbnew.VECTOR2I(x_nm, y_nm))
+            module.SetPosition(pcb.VECTOR2I(x_nm, y_nm))
 
             # Set new rotation if provided
             if rotation is not None:
-                angle = pcbnew.EDA_ANGLE(rotation, pcbnew.DEGREES_T)
+                angle = pcb.EDA_ANGLE(rotation, pcb.DEGREES_T)
                 module.SetOrientation(angle)
 
             # Flip to the target side if it isn't already there
@@ -524,9 +526,9 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
 
                 moved = []
                 for ref, module, x_nm, y_nm, rotation, to_back, unit in prepared:
-                    module.SetPosition(pcbnew.VECTOR2I(x_nm, y_nm))
+                    module.SetPosition(pcb.VECTOR2I(x_nm, y_nm))
                     if rotation is not None:
-                        module.SetOrientation(pcbnew.EDA_ANGLE(float(rotation), pcbnew.DEGREES_T))
+                        module.SetOrientation(pcb.EDA_ANGLE(float(rotation), pcb.DEGREES_T))
                     # Flip to the target side if it isn't already there
                     if to_back is not None and module.IsFlipped() != to_back:
                         module.Flip(module.GetPosition(), False)
@@ -547,7 +549,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
                     board_path = self.board.GetFileName()
                     if not board_path:
                         raise RuntimeError("Board has no file path; cannot save batch move")
-                    pcbnew.SaveBoard(board_path, self.board)
+                    pcb.SaveBoard(board_path, self.board)
 
                 reply = {
                     "success": True,
@@ -607,7 +609,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
                 }
 
             # Set rotation
-            rotation_angle = pcbnew.EDA_ANGLE(angle, pcbnew.DEGREES_T)
+            rotation_angle = pcb.EDA_ANGLE(angle, pcb.DEGREES_T)
             module.SetOrientation(rotation_angle)
 
             return {
@@ -721,7 +723,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
                     ),
                 }
 
-            group = pcbnew.PCB_GROUP(self.board)
+            group = pcb.PCB_GROUP(self.board)
             group.SetName(group_name)
             self.board.Add(group)
             for fp in footprints.values():
@@ -812,7 +814,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
                         "errorDetails": f"Could not find footprint library: {lib_name}",
                     }
 
-                new_module = pcbnew.FootprintLoad(library_path, fp_name)
+                new_module = pcb.FootprintLoad(library_path, fp_name)
                 if not new_module:
                     return {
                         "success": False,
@@ -827,7 +829,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
                 new_module.SetValue(module.GetValue())
                 new_module.SetPosition(module.GetPosition())
                 new_module.SetOrientation(module.GetOrientation())
-                new_module.SetFPID(pcbnew.LIB_ID(lib_name, fp_name))
+                new_module.SetFPID(pcb.LIB_ID(lib_name, fp_name))
                 new_module.SetPath(module.GetPath())
                 new_module.SetAttributes(module.GetAttributes())
                 new_module.SetLocked(module.IsLocked())
@@ -910,11 +912,11 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             # --- Placement type (mutually exclusive bits) ---
             # Read current attributes, clear both type bits, then set the new one.
             attrs = module.GetAttributes()
-            attrs &= ~(pcbnew.FP_THROUGH_HOLE | pcbnew.FP_SMD)
+            attrs &= ~(pcb.FP_THROUGH_HOLE | pcb.FP_SMD)
             if fp_type == "through_hole":
-                attrs |= pcbnew.FP_THROUGH_HOLE
+                attrs |= pcb.FP_THROUGH_HOLE
             elif fp_type == "smd":
-                attrs |= pcbnew.FP_SMD
+                attrs |= pcb.FP_SMD
             # "unspecified" leaves both bits clear
             module.SetAttributes(attrs)
 
@@ -930,9 +932,9 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
 
             # Read back the final state so the caller can verify.
             final_attrs = module.GetAttributes()
-            if final_attrs & pcbnew.FP_THROUGH_HOLE:
+            if final_attrs & pcb.FP_THROUGH_HOLE:
                 resolved_type = "through_hole"
-            elif final_attrs & pcbnew.FP_SMD:
+            elif final_attrs & pcb.FP_SMD:
                 resolved_type = "smd"
             else:
                 resolved_type = "unspecified"
@@ -1004,7 +1006,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             # Try to get courtyard bounds (preferred for placement clearance)
             courtyard_data = None
             try:
-                for layer_id in [pcbnew.F_CrtYd, pcbnew.B_CrtYd]:
+                for layer_id in [pcb.F_CrtYd, pcb.B_CrtYd]:
                     courtyard = module.GetCourtyard(layer_id)
                     if courtyard and courtyard.OutlineCount() > 0:
                         cbox = courtyard.BBox()
@@ -1023,9 +1025,9 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
 
             # Resolve placement type as a human-readable string
             raw_attrs = module.GetAttributes()
-            if raw_attrs & pcbnew.FP_THROUGH_HOLE:
+            if raw_attrs & pcb.FP_THROUGH_HOLE:
                 placement_type = "through_hole"
-            elif raw_attrs & pcbnew.FP_SMD:
+            elif raw_attrs & pcb.FP_SMD:
                 placement_type = "smd"
             else:
                 placement_type = "unspecified"
@@ -1307,22 +1309,22 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
 
                 # Get pad shape as string
                 shape_map = {
-                    pcbnew.PAD_SHAPE_CIRCLE: "circle",
-                    pcbnew.PAD_SHAPE_RECT: "rect",
-                    pcbnew.PAD_SHAPE_OVAL: "oval",
-                    pcbnew.PAD_SHAPE_TRAPEZOID: "trapezoid",
-                    pcbnew.PAD_SHAPE_ROUNDRECT: "roundrect",
-                    pcbnew.PAD_SHAPE_CHAMFERED_RECT: "chamfered_rect",
-                    pcbnew.PAD_SHAPE_CUSTOM: "custom",
+                    pcb.PAD_SHAPE_CIRCLE: "circle",
+                    pcb.PAD_SHAPE_RECT: "rect",
+                    pcb.PAD_SHAPE_OVAL: "oval",
+                    pcb.PAD_SHAPE_TRAPEZOID: "trapezoid",
+                    pcb.PAD_SHAPE_ROUNDRECT: "roundrect",
+                    pcb.PAD_SHAPE_CHAMFERED_RECT: "chamfered_rect",
+                    pcb.PAD_SHAPE_CUSTOM: "custom",
                 }
                 shape = shape_map.get(pad.GetShape(), "unknown")
 
                 # Get pad type
                 type_map = {
-                    pcbnew.PAD_ATTRIB_PTH: "through_hole",
-                    pcbnew.PAD_ATTRIB_SMD: "smd",
-                    pcbnew.PAD_ATTRIB_CONN: "connector",
-                    pcbnew.PAD_ATTRIB_NPTH: "npth",
+                    pcb.PAD_ATTRIB_PTH: "through_hole",
+                    pcb.PAD_ATTRIB_SMD: "smd",
+                    pcb.PAD_ATTRIB_CONN: "connector",
+                    pcb.PAD_ATTRIB_NPTH: "npth",
                 }
                 pad_type = type_map.get(pad.GetAttribute(), "unknown")
 
@@ -1646,7 +1648,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             unit = params.get("unit", "mm")
             if "x" in params and "y" in params:
                 text_item.SetPosition(
-                    pcbnew.VECTOR2I(
+                    pcb.VECTOR2I(
                         int(float(params["x"]) * self._unit_to_nm(unit)),
                         int(float(params["y"]) * self._unit_to_nm(unit)),
                     )
@@ -1654,7 +1656,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             if params.get("rotation") is not None:
                 angle = float(params["rotation"])
                 if hasattr(text_item, "SetTextAngle"):
-                    text_item.SetTextAngle(pcbnew.EDA_ANGLE(angle, pcbnew.DEGREES_T))
+                    text_item.SetTextAngle(pcb.EDA_ANGLE(angle, pcb.DEGREES_T))
                 elif hasattr(text_item, "SetTextAngleDegrees"):
                     text_item.SetTextAngleDegrees(angle)
             if params.get("layer"):
@@ -1943,7 +1945,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
                 for module in components:
                     pos = module.GetPosition()
                     module.SetPosition(
-                        pcbnew.VECTOR2I(
+                        pcb.VECTOR2I(
                             int(round(pos.x / grid_nm)) * grid_nm,
                             int(round(pos.y / grid_nm)) * grid_nm,
                         )
@@ -2058,17 +2060,17 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
                 # Duplicate() gives the footprint and its pads fresh UUIDs; the
                 # copy constructor would keep the source's UUID. KiCad 10's PAD
                 # has no Copy(), which is what the old code called.
-                new_fp = pcbnew.Cast_to_FOOTPRINT(source.Duplicate(False))
+                new_fp = pcb.Cast_to_FOOTPRINT(source.Duplicate(False))
                 new_fp.SetReference(ref)
-                new_fp.SetPath(pcbnew.KIID_PATH())  # not linked to the source's symbol
+                new_fp.SetPath(pcb.KIID_PATH())  # not linked to the source's symbol
                 if position and count == 1:
-                    new_fp.SetPosition(pcbnew.VECTOR2I(_nm(position, "x"), _nm(position, "y")))
+                    new_fp.SetPosition(pcb.VECTOR2I(_nm(position, "x"), _nm(position, "y")))
                 else:
                     new_fp.SetPosition(
-                        pcbnew.VECTOR2I(src_pos.x + step_x * (i + 1), src_pos.y + step_y * (i + 1))
+                        pcb.VECTOR2I(src_pos.x + step_x * (i + 1), src_pos.y + step_y * (i + 1))
                     )
                 if rotation is not None:
-                    new_fp.SetOrientation(pcbnew.EDA_ANGLE(float(rotation), pcbnew.DEGREES_T))
+                    new_fp.SetOrientation(pcb.EDA_ANGLE(float(rotation), pcb.DEGREES_T))
                 self.board.Add(new_fp)
                 pos = new_fp.GetPosition()
                 created.append(
@@ -2207,7 +2209,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
         return placed
 
     def _align_components_horizontally(
-        self, components: List[pcbnew.FOOTPRINT], distribution: str, spacing: Optional[float]
+        self, components: List[pcb.FOOTPRINT], distribution: str, spacing: Optional[float]
     ) -> None:
         """Align components horizontally and optionally distribute them"""
         if not components:
@@ -2223,7 +2225,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
         # Set Y coordinate for all components
         for module in components:
             pos = module.GetPosition()
-            module.SetPosition(pcbnew.VECTOR2I(pos.x, y_avg))
+            module.SetPosition(pcb.VECTOR2I(pos.x, y_avg))
 
         # Handle distribution if requested
         if distribution == "equal" and len(components) > 1:
@@ -2239,7 +2241,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             for i in range(1, len(components) - 1):
                 pos = components[i].GetPosition()
                 new_x = x_min + (i * spacing_nm)
-                components[i].SetPosition(pcbnew.VECTOR2I(new_x, pos.y))
+                components[i].SetPosition(pcb.VECTOR2I(new_x, pos.y))
 
         elif distribution == "spacing" and spacing is not None:
             # Convert spacing to nanometers
@@ -2250,10 +2252,10 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             for i in range(1, len(components)):
                 pos = components[i].GetPosition()
                 x_current += spacing_nm
-                components[i].SetPosition(pcbnew.VECTOR2I(x_current, pos.y))
+                components[i].SetPosition(pcb.VECTOR2I(x_current, pos.y))
 
     def _align_components_vertically(
-        self, components: List[pcbnew.FOOTPRINT], distribution: str, spacing: Optional[float]
+        self, components: List[pcb.FOOTPRINT], distribution: str, spacing: Optional[float]
     ) -> None:
         """Align components vertically and optionally distribute them"""
         if not components:
@@ -2269,7 +2271,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
         # Set X coordinate for all components
         for module in components:
             pos = module.GetPosition()
-            module.SetPosition(pcbnew.VECTOR2I(x_avg, pos.y))
+            module.SetPosition(pcb.VECTOR2I(x_avg, pos.y))
 
         # Handle distribution if requested
         if distribution == "equal" and len(components) > 1:
@@ -2285,7 +2287,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             for i in range(1, len(components) - 1):
                 pos = components[i].GetPosition()
                 new_y = y_min + (i * spacing_nm)
-                components[i].SetPosition(pcbnew.VECTOR2I(pos.x, new_y))
+                components[i].SetPosition(pcb.VECTOR2I(pos.x, new_y))
 
         elif distribution == "spacing" and spacing is not None:
             # Convert spacing to nanometers
@@ -2296,9 +2298,9 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             for i in range(1, len(components)):
                 pos = components[i].GetPosition()
                 y_current += spacing_nm
-                components[i].SetPosition(pcbnew.VECTOR2I(pos.x, y_current))
+                components[i].SetPosition(pcb.VECTOR2I(pos.x, y_current))
 
-    def _align_components_to_edge(self, components: List[pcbnew.FOOTPRINT], edge: str) -> None:
+    def _align_components_to_edge(self, components: List[pcb.FOOTPRINT], edge: str) -> None:
         """Align components to the specified edge of the board"""
         if not components:
             return
@@ -2314,19 +2316,19 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
         if edge == "left":
             for module in components:
                 pos = module.GetPosition()
-                module.SetPosition(pcbnew.VECTOR2I(left + 2000000, pos.y))  # 2mm offset from edge
+                module.SetPosition(pcb.VECTOR2I(left + 2000000, pos.y))  # 2mm offset from edge
         elif edge == "right":
             for module in components:
                 pos = module.GetPosition()
-                module.SetPosition(pcbnew.VECTOR2I(right - 2000000, pos.y))  # 2mm offset from edge
+                module.SetPosition(pcb.VECTOR2I(right - 2000000, pos.y))  # 2mm offset from edge
         elif edge == "top":
             for module in components:
                 pos = module.GetPosition()
-                module.SetPosition(pcbnew.VECTOR2I(pos.x, top + 2000000))  # 2mm offset from edge
+                module.SetPosition(pcb.VECTOR2I(pos.x, top + 2000000))  # 2mm offset from edge
         elif edge == "bottom":
             for module in components:
                 pos = module.GetPosition()
-                module.SetPosition(pcbnew.VECTOR2I(pos.x, bottom - 2000000))  # 2mm offset from edge
+                module.SetPosition(pcb.VECTOR2I(pos.x, bottom - 2000000))  # 2mm offset from edge
         else:
             logger.warning(f"Unknown edge alignment: {edge}")
 
@@ -2619,7 +2621,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             # A through-hole pad's layer set holds every copper layer KiCad
             # supports, so keep only the layers this board has.
             layer_set = pad.GetLayerSet()
-            for layer_id in range(pcbnew.PCB_LAYER_ID_COUNT):
+            for layer_id in range(pcb.PCB_LAYER_ID_COUNT):
                 if layer_set.Contains(layer_id) and self.board.IsLayerEnabled(layer_id):
                     layers.append(self.board.GetLayerName(layer_id))
         except Exception:
@@ -2671,7 +2673,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
             pads_bbox = self._bbox_from_points(pad_points)
 
         courtyard_boxes = []
-        for layer_id in (getattr(pcbnew, "F_CrtYd", None), getattr(pcbnew, "B_CrtYd", None)):
+        for layer_id in (getattr(pcb, "F_CrtYd", None), getattr(pcb, "B_CrtYd", None)):
             if layer_id is None:
                 continue
             try:
@@ -2718,7 +2720,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
     ) -> Optional[Dict[str, Any]]:
         # Match by layer ID. KiCad names F_SilkS "F.Silkscreen", not
         # "F.SilkS", and a board may rename its layers, so names don't work.
-        layer_ids = {getattr(pcbnew, name) for name in layer_constants if hasattr(pcbnew, name)}
+        layer_ids = {getattr(pcb, name) for name in layer_constants if hasattr(pcb, name)}
         boxes = []
         for item in items:
             try:
@@ -2898,7 +2900,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
         """
         bbox_nm = None
         # Try the courtyard polygons first (front then back)
-        for layer in (pcbnew.F_CrtYd, pcbnew.B_CrtYd):
+        for layer in (pcb.F_CrtYd, pcb.B_CrtYd):
             try:
                 ct = fp.GetCourtyard(layer)
                 n = ct.OutlineCount() if ct is not None else 0
@@ -2931,7 +2933,7 @@ class ComponentCommands(PlacementOptimizerCommands, PlacementSpreadCommands):
         layer is chosen the same way as in _footprint_courtyard_bbox, and a
         virtual position is applied to each box the same way.
         """
-        for layer in (pcbnew.F_CrtYd, pcbnew.B_CrtYd):
+        for layer in (pcb.F_CrtYd, pcb.B_CrtYd):
             try:
                 ct = fp.GetCourtyard(layer)
                 if ct is None:

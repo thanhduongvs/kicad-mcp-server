@@ -66,7 +66,7 @@ def clone_footprint(footprint: Any) -> Any:
     The caller must keep the prototype out of the board: handing it to
     ``board.Add()`` would leave the cache holding a board-owned object.
     """
-    import pcbnew  # local: keeps this module importable without KiCad
+    from kicad_api import pcb  # local: keeps this module importable without KiCad
 
     try:
         duplicate = footprint.Duplicate(False)  # KiCad 10
@@ -74,7 +74,7 @@ def clone_footprint(footprint: Any) -> Any:
         duplicate = footprint.Duplicate()  # KiCad 8/9
 
     if not hasattr(duplicate, "SetReference"):
-        cast = getattr(pcbnew, "Cast_to_FOOTPRINT", None)
+        cast = getattr(pcb, "Cast_to_FOOTPRINT", None)
         if cast is not None:
             duplicate = cast(duplicate)
     return duplicate

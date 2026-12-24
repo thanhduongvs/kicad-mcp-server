@@ -26,7 +26,7 @@ def _board(nets=("GND", "VBUS")) -> MagicMock:
 
 def _pour(params: dict) -> tuple:
     board = _board()
-    with patch("commands.routing.pcbnew") as pcb:
+    with patch("commands.routing.pcb") as pcb:
         pcb.ZONE_CONNECTION_THERMAL = 1
         pcb.ZONE_CONNECTION_FULL = 2
         pcb.ZONE_CONNECTION_NONE = 0

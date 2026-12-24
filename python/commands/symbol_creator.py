@@ -17,6 +17,7 @@ No sexpdata – pure f-string assembly to guarantee format correctness.
 """
 
 import logging
+import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -69,6 +70,41 @@ def symbol_lib_header(project_dir: Optional[str] = None) -> Tuple[str, str]:
             return KICAD10_SYMBOL_LIB_VERSION, "10.0"
         break  # a root schematic was found; its version decides
     return KICAD9_SYMBOL_LIB_VERSION, "9.0"
+
+
+# The library create_symbol writes to when the caller names none.
+SYMBOL_LIBRARY_ENV = "KICAD_SYMBOL_LIBRARY"
+
+
+def default_symbol_library(env_path: Optional[Path] = None) -> Path:
+    """The user's own symbol library, from ``KICAD_SYMBOL_LIBRARY``.
+
+    The variable comes from the environment or, like the JLCPCB and Digi-Key
+    settings, from a gitignored ``.env`` in the repo root; the environment
+    wins. The file must exist: a mistyped path would otherwise start a second,
+    empty library that nobody looks at.
+    """
+    value = os.environ.get(SYMBOL_LIBRARY_ENV, "").strip()
+    if not value:
+        if env_path is None:
+            # python/commands/symbol_creator.py -> repo root is three parents up.
+            env_path = Path(__file__).resolve().parents[2] / ".env"
+        try:
+            from dotenv import dotenv_values
+
+            if env_path.is_file():
+                value = (dotenv_values(env_path).get(SYMBOL_LIBRARY_ENV) or "").strip()
+        except ImportError:  # python-dotenv is a declared dep, but degrade gracefully
+            logger.warning("python-dotenv is missing; %s is not read from .env", SYMBOL_LIBRARY_ENV)
+    if not value:
+        raise ValueError(
+            f"No libraryPath given and {SYMBOL_LIBRARY_ENV} is not set. Pass libraryPath, or "
+            f"set {SYMBOL_LIBRARY_ENV} in the environment or in the .env at the repo root."
+        )
+    path = Path(value).expanduser()
+    if path.suffix.lower() != ".kicad_sym" or not path.is_file():
+        raise ValueError(f"{SYMBOL_LIBRARY_ENV} does not point to an existing .kicad_sym: {path}")
+    return path
 
 
 def _invalidate_symbol_caches() -> None:
@@ -158,7 +194,8 @@ class SymbolCreator:
         Parameters
         ----------
         library_path : str
-            Path to the .kicad_sym file (created if missing).
+            Path to the .kicad_sym file (created if missing). Empty: the
+            library set in KICAD_SYMBOL_LIBRARY, which must exist.
         name : str
             Symbol name, e.g. "TMC2209", "MyOpAmp".
         reference_prefix : str
@@ -199,7 +236,7 @@ class SymbolCreator:
         -------
         dict with "success", "library_path", "symbol_name", "pin_count"
         """
-        lib_path = Path(library_path)
+        lib_path = Path(library_path) if library_path else default_symbol_library()
         if lib_path.suffix.lower() != ".kicad_sym":
             lib_path = lib_path.with_suffix(".kicad_sym")
 

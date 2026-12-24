@@ -107,7 +107,7 @@ def test_is_board_healthy_accepts_explicit_target():
 def test_safe_load_board_returns_loaded_board_when_healthy():
     iface = _make_iface()
     healthy = _make_healthy_board()
-    with patch("kicad_interface.pcbnew") as mock_pcbnew:
+    with patch("kicad_interface.pcb") as mock_pcbnew:
         mock_pcbnew.LoadBoard = MagicMock(return_value=healthy)
         result = iface._safe_load_board("/tmp/x.kicad_pcb")
     assert result is healthy
@@ -119,7 +119,7 @@ def test_safe_load_board_retries_after_pcbnew_reload_when_dehydrated():
     healthy = _make_healthy_board()
 
     # First LoadBoard returns dehydrated → reload pcbnew → second LoadBoard returns healthy
-    with patch("kicad_interface.pcbnew") as mock_pcbnew, patch("importlib.reload") as mock_reload:
+    with patch("kicad_interface.pcb") as mock_pcbnew, patch("importlib.reload") as mock_reload:
         mock_pcbnew.LoadBoard = MagicMock(side_effect=[dehydrated, healthy])
         mock_reload.return_value = mock_pcbnew  # reload returns the (mock) module
         result = iface._safe_load_board("/tmp/x.kicad_pcb")
@@ -133,7 +133,7 @@ def test_safe_load_board_returns_none_when_recovery_fails():
     iface = _make_iface()
     dehydrated = _make_dehydrated_board()
 
-    with patch("kicad_interface.pcbnew") as mock_pcbnew, patch("importlib.reload") as mock_reload:
+    with patch("kicad_interface.pcb") as mock_pcbnew, patch("importlib.reload") as mock_reload:
         mock_pcbnew.LoadBoard = MagicMock(return_value=dehydrated)  # always dehydrated
         mock_reload.return_value = mock_pcbnew
         result = iface._safe_load_board("/tmp/x.kicad_pcb")
@@ -143,7 +143,7 @@ def test_safe_load_board_returns_none_when_recovery_fails():
 
 def test_safe_load_board_returns_none_when_loadboard_raises():
     iface = _make_iface()
-    with patch("kicad_interface.pcbnew") as mock_pcbnew:
+    with patch("kicad_interface.pcb") as mock_pcbnew:
         mock_pcbnew.LoadBoard = MagicMock(side_effect=RuntimeError("io error"))
         result = iface._safe_load_board("/tmp/missing.kicad_pcb")
     assert result is None
@@ -282,7 +282,7 @@ def test_auto_save_recovers_when_save_leaves_board_dehydrated():
         iface.board = _make_dehydrated_board()
         iface.board.GetFileName = MagicMock(return_value="/tmp/test.kicad_pcb")
 
-    with patch("kicad_interface.pcbnew") as mock_pcbnew:
+    with patch("kicad_interface.pcb") as mock_pcbnew:
         mock_pcbnew.SaveBoard = MagicMock(side_effect=_save_then_dehydrate)
         iface._auto_save_board()
 

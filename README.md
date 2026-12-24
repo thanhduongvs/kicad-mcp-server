@@ -30,6 +30,10 @@ are welcome here.
 
 > ## Moving to KiCad 11
 >
+> This copy already runs on KiCad 11 without `pcbnew`: boards open in the editor and
+> board files both go through the IPC API. See
+> [Board engines](#board-engines-ipc-and-pcbnew).
+>
 > From **January 1, 2027**, development targets **KiCad 11** (the 10.99 nightly
 > builds today), and the SWIG (`pcbnew`) dependency is being removed in favour of
 > KiCad's IPC API and `kicad-cli`. On KiCad 8, 9 or 10? Pin your current release;
@@ -1236,8 +1240,8 @@ Look for a ready-made part before generating a custom one.
 **KiCAD 9.0 or higher**
 
 - Download from [kicad.org/download](https://www.kicad.org/download/)
-- Must include Python module (pcbnew)
-- Verify installation:
+- KiCad 11 needs `kicad-cli` and the `kicad-python` package, not `pcbnew`
+- KiCad 9 and 10 must include the Python module (pcbnew). Verify installation:
   ```bash
   python3 -c "import pcbnew; print(pcbnew.GetBuildVersion())"
   ```
@@ -1251,7 +1255,7 @@ Look for a ready-made part before generating a custom one.
 
 - Comes bundled with KiCAD (macOS builds ship Python 3.9; Linux/Windows builds ship Python 3.11)
 - Required packages (auto-installed):
-  - kicad-python (kipy) >= 0.5.0 (IPC API support, optional but recommended)
+  - kicad-python (kipy) >= 0.9.3 (IPC API; required with KiCad 11)
   - kicad-skip >= 0.1.0 (schematic support)
   - Pillow >= 9.0.0 (image processing)
   - cairosvg >= 2.7.0 (SVG rendering)
@@ -1692,7 +1696,24 @@ Examples:
 .\setup-windows-opencode.ps1 -Apply -Scope project -Backend swig
 ```
 
-For `-Backend ipc`, KiCAD must be running with the IPC API server enabled.
+For `-Backend ipc`, KiCAD must be running with the IPC API server enabled, unless it is
+KiCad 11 or later.
+
+#### Board engines: IPC and pcbnew
+
+| Board                  | KiCad 11 and later                             | KiCad 9 and 10     |
+| ---------------------- | ---------------------------------------------- | ------------------ |
+| Open in the PCB editor | IPC, in the editor                             | IPC, in the editor |
+| Not open               | IPC, through a headless `kicad-cli api-server` | `pcbnew`           |
+
+`KICAD_BACKEND=swig` forces `pcbnew`. `KICAD_CLI` names the `kicad-cli` to use when
+several versions are installed. Replies name the engine in `_backend`: `ipc`,
+`ipc-headless` or `swig`. An edit of a board open in the editor is one undo step there,
+and the file changes only when you save. The headless server works on a private copy, so
+it leaves no lock files and does not rewrite your `.kicad_pro`.
+
+With KiCad 11, a track takes the net of a pad that an edit puts on top of it, as in the
+editor; `pcbnew` did not do this until the next save.
 
 #### Verify setup without changes
 
@@ -2042,7 +2063,11 @@ How many Basic parts are available?
 - **kicad_interface.py:** Main entry point, MCP message handler, command routing
 - **kicad_api/:** Backend implementations
   - `base.py` - Abstract base classes for backends
-  - `ipc_backend.py` - KiCAD 9.0 IPC API backend (real-time UI sync)
+  - `pcb.py` - The board API that commands use; picks the engine below
+  - `pcb_ipc.py`, `pcb_items.py`, `pcb_geometry.py` - Board engine over the IPC API
+  - `pcb_server.py` - Headless KiCad 11 server for boards not open in the editor
+  - `pcb_legacy.py` - The only file that loads pcbnew (KiCad 9 and 10)
+  - `ipc_backend.py` - IPC API backend (real-time UI sync)
   - `swig_backend.py` - pcbnew SWIG API backend (file-based operations)
   - `factory.py` - Backend auto-detection and instantiation
 - **schemas/tool_schemas.py:** JSON Schema definitions for all tools
@@ -2062,7 +2087,7 @@ How many Basic parts are available?
 
 ### KiCAD Integration
 
-- **pcbnew API (SWIG):** Direct Python bindings to KiCAD for file operations
+- **pcbnew API (SWIG):** File operations with KiCad 9 and 10 only
 - **IPC API (kipy):** Real-time communication with running KiCAD instance (experimental)
 - **Hybrid Backend:** Automatically uses IPC when available, falls back to SWIG
 - **kicad-skip:** Schematic file manipulation

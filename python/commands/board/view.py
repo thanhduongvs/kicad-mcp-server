@@ -2,13 +2,15 @@
 Board view command implementations for KiCAD interface
 """
 
+from __future__ import annotations
+
 import base64
 import io
 import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
-import pcbnew
+from kicad_api import pcb
 from PIL import Image
 from utils.kicad_cli import kicad_cli_not_found_message, resolve_kicad_cli
 from utils.subprocess_flags import windows_no_console_flags
@@ -85,7 +87,7 @@ def _svg_to_png(svg_path: str, width: int, height: int) -> Optional[bytes]:
 class BoardViewCommands:
     """Handles board viewing operations"""
 
-    def __init__(self, board: Optional[pcbnew.BOARD] = None):
+    def __init__(self, board: Optional[pcb.BOARD] = None):
         """Initialize with optional board instance"""
         self.board = board
 
@@ -110,7 +112,7 @@ class BoardViewCommands:
 
             # Get layer information
             layers = []
-            for layer_id in range(pcbnew.PCB_LAYER_ID_COUNT):
+            for layer_id in range(pcb.PCB_LAYER_ID_COUNT):
                 if self.board.IsLayerEnabled(layer_id):
                     layers.append(
                         {
@@ -325,10 +327,10 @@ class BoardViewCommands:
     def _get_layer_type_name(self, type_id: int) -> str:
         """Convert KiCAD layer type constant to name"""
         type_map = {
-            pcbnew.LT_SIGNAL: "signal",
-            pcbnew.LT_POWER: "power",
-            pcbnew.LT_MIXED: "mixed",
-            pcbnew.LT_JUMPER: "jumper",
+            pcb.LT_SIGNAL: "signal",
+            pcb.LT_POWER: "power",
+            pcb.LT_MIXED: "mixed",
+            pcb.LT_JUMPER: "jumper",
         }
         # Note: LT_USER was removed in KiCAD 9.0
         return type_map.get(type_id, "unknown")

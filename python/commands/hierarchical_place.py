@@ -33,7 +33,9 @@ class HierarchicalPlaceCommands:
                 return {"success": False, "message": f"board file not found: {board_path}"}
 
             try:
-                import pcbnew
+                from kicad_api import pcb
+
+                pcb.engine()
             except Exception as e:
                 return {"success": False, "message": f"pcbnew not available: {e}"}
             try:
@@ -41,7 +43,7 @@ class HierarchicalPlaceCommands:
             except Exception as e:
                 return {"success": False, "message": f"failed to load HierPlace algorithm: {e}"}
 
-            brd = pcbnew.LoadBoard(str(path))
+            brd = pcb.LoadBoard(str(path))
             footprint_count = len(list(brd.GetFootprints()))
             if footprint_count == 0:
                 return {
@@ -52,7 +54,7 @@ class HierarchicalPlaceCommands:
                 }
 
             placed = hier_place(brd)
-            pcbnew.SaveBoard(str(path), brd)
+            pcb.SaveBoard(str(path), brd)
 
             return {
                 "success": True,

@@ -220,7 +220,7 @@ Pin positions are where the wire connects; the symbol body is drawn between them
 
 | Parameter         | Type    | Required | Description                                                                              |
 | ----------------- | ------- | -------- | ---------------------------------------------------------------------------------------- |
-| `libraryPath`     | string  | Yes      | Path to the .kicad_sym file (created if missing)                                         |
+| `libraryPath`     | string  | No       | Path to the .kicad_sym file (created if missing). Default: `KICAD_SYMBOL_LIBRARY`        |
 | `name`            | string  | Yes      | Symbol name, e.g. 'TMC2209', 'MyOpAmp'                                                   |
 | `referencePrefix` | string  | No       | Schematic reference prefix: 'U' (IC), 'R' (resistor), 'J' (connector), etc. Default: 'U' |
 | `description`     | string  | No       | Human-readable description                                                               |

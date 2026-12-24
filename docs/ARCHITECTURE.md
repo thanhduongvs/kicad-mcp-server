@@ -92,7 +92,14 @@ KiCAD-MCP-Server/
       base.py                 # Abstract base class
       factory.py              # Backend auto-detection
       swig_backend.py         # pcbnew SWIG API backend
-      ipc_backend.py          # KiCAD 9.0 IPC API backend
+      ipc_backend.py          # IPC API backend for the running editor
+      pcb.py                  # Board API used by commands; picks the engine
+      pcb_ipc.py              # Board engine over the IPC API
+      pcb_items.py            # Its board items
+      pcb_geometry.py         # Its value types and polygons
+      pcb_server.py           # Headless KiCad 11 server
+      pcb_legacy.py           # The only import of pcbnew (KiCad 9/10)
+      ses_import.py           # Specctra session reader
     schemas/                  # JSON Schema definitions
       tool_schemas.py         # Tool parameter schemas
     resources/                # Resource handlers

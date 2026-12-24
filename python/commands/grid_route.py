@@ -16,7 +16,6 @@ import time
 from collections import defaultdict
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
-import pcbnew
 from commands.analysis_geom import is_via, iter_board_items, no_board
 from commands.track_cleanup import (
     CURVE_ERROR,
@@ -31,6 +30,7 @@ from commands.track_cleanup import (
     _via_width,
     pad_center,
 )
+from kicad_api import pcb
 from utils.board_items import delete_board_item
 from utils.layout_rules import net_matches
 from utils.native_tool import native_tool
@@ -130,7 +130,7 @@ class GridRouteCommands:
                 where = _pt(pad.GetPosition())
                 size = pad.GetDrillSize()
                 drill = _mm(max(size.x, size.y))
-                if pad.GetAttribute() == pcbnew.PAD_ATTRIB_NPTH:
+                if pad.GetAttribute() == pcb.PAD_ATTRIB_NPTH:
                     # its pad counts as copper too when it is larger than the hole
                     wide = _mm(max(pad.GetSize().x, pad.GetSize().y, size.x, size.y)) / 2
                     gap = max(rules.hole_clearance, least, rules.clearance("") or 0.0)
@@ -614,7 +614,7 @@ class GridRouteCommands:
         layers = self._layers()
         for net, layer, width, pts in tracks:
             for a, b in zip(pts, pts[1:]):
-                track = pcbnew.PCB_TRACK(self.board)
+                track = pcb.PCB_TRACK(self.board)
                 track.SetStart(_vec(a))
                 track.SetEnd(_vec(b))
                 track.SetWidth(int(round(width * 1e6)))
@@ -622,7 +622,7 @@ class GridRouteCommands:
                 track.SetNet(self.board.FindNet(net))
                 self.board.Add(track)
         for net, at in vias:
-            item = pcbnew.PCB_VIA(self.board)
+            item = pcb.PCB_VIA(self.board)
             item.SetPosition(_vec(at))
             item.SetWidth(int(round(via * 1e6)))
             item.SetDrill(int(round(drill * 1e6)))

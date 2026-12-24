@@ -8,9 +8,9 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-import pcbnew
 from commands.routing import pad_is_drilled as _drilled
 from commands.track_cleanup import _board_outline, _outlines
+from kicad_api import pcb
 from utils.board_items import delete_board_item
 from utils.layout_rules import net_matches
 from utils.place_spread import Keepout, Part, Spreader, gap
@@ -50,7 +50,7 @@ class PlacementSpreadCommands:
     def _courtyard_sides(self, fp: Any) -> str:
         """Sides a footprint has a courtyard on, or its own side if it has none."""
         out = ""
-        for side, layer in (("F", pcbnew.F_CrtYd), ("B", pcbnew.B_CrtYd)):
+        for side, layer in (("F", pcb.F_CrtYd), ("B", pcb.B_CrtYd)):
             try:
                 if int(fp.GetCourtyard(layer).OutlineCount()) > 0:
                     out += side
@@ -118,7 +118,7 @@ class PlacementSpreadCommands:
             if not (zone.GetDoNotAllowTracks() or zone.GetDoNotAllowFootprints()):
                 continue
             sides = "".join(
-                s for s, layer in (("F", pcbnew.F_Cu), ("B", pcbnew.B_Cu)) if zone.IsOnLayer(layer)
+                s for s, layer in (("F", pcb.F_Cu), ("B", pcb.B_Cu)) if zone.IsOnLayer(layer)
             )
             out += [Keepout(sides, pts, 0.1) for pts in _outlines(zone.Outline()) if sides]
         return out
@@ -331,7 +331,7 @@ class PlacementSpreadCommands:
                 delete_board_item(self.board, track)
             for ref, (x, y, turn) in moves.items():
                 fp = by_ref[ref]
-                fp.SetPosition(pcbnew.VECTOR2I(int(round(x * 1e6)), int(round(y * 1e6))))
+                fp.SetPosition(pcb.VECTOR2I(int(round(x * 1e6)), int(round(y * 1e6))))
                 if turn:
                     fp.SetOrientationDegrees((fp.GetOrientationDegrees() + turn) % 360)
             self.board.BuildConnectivity()

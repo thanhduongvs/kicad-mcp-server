@@ -26,7 +26,7 @@ NAMES = {30: "F.Fab", 31: "B.Fab", 40: "F.Silkscreen", 41: "B.Silkscreen"}
 @pytest.fixture(autouse=True)
 def layer_constants(monkeypatch):
     for name, value in IDS.items():
-        monkeypatch.setattr(component_module.pcbnew, name, value, raising=False)
+        monkeypatch.setattr(component_module.pcb, name, value, raising=False)
 
 
 def _box(x0, y0, x1, y1):

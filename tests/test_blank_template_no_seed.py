@@ -81,7 +81,7 @@ def test_create_schematic_produces_blank_file(tmp_path):
 def test_create_project_produces_blank_schematic(tmp_path):
     """create_project writes a blank schematic alongside the project."""
     cmds = ProjectCommands()
-    with patch.object(_proj_mod, "pcbnew", MagicMock()):
+    with patch.object(_proj_mod, "pcb", MagicMock()):
         result = cmds.create_project({"name": "Fresh", "path": str(tmp_path)})
 
     assert result["success"] is True, result

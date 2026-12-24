@@ -2,14 +2,19 @@
 Export command implementations for KiCAD interface
 """
 
+from __future__ import annotations
+
 import base64
 import logging
 import os
 import shutil
+import subprocess
+import tempfile
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-import pcbnew
+from kicad_api import pcb
+from kicad_api.pcb import is_ipc
 from utils.kicad_cli import kicad_cli_not_found_message, resolve_kicad_cli
 from utils.subprocess_flags import windows_no_console_flags
 
@@ -33,10 +38,53 @@ def _plot_file_name(plotter: Any, board: Any, output_path: str, base_name: str, 
     return os.path.join(os.path.dirname(output_path), f"{board_name}-{base_name}.{ext}")
 
 
+def _plot_with_cli(
+    board: Any,
+    kind: str,
+    output: str,
+    layer_ids: List[int],
+    options: List[str],
+) -> None:
+    """Plot with ``kicad-cli pcb export <kind>``, from the board as it is in memory.
+
+    Used where the engine has no plotter (KiCad 11 has no pcbnew, and its API does not plot).
+    Raises RuntimeError with what kicad-cli said.
+    """
+    cli = resolve_kicad_cli()
+    if not cli:
+        raise RuntimeError(kicad_cli_not_found_message())
+    layers = ",".join(pcb.file_layer_name(layer) for layer in layer_ids)
+    source = board.GetFileName() or "board.kicad_pcb"
+    with tempfile.TemporaryDirectory(prefix="kicad-mcp-") as folder:
+        copy = os.path.join(folder, os.path.basename(source))
+        board.copy_to(copy)
+        project = os.path.splitext(source)[0] + ".kicad_pro"
+        if os.path.isfile(project):
+            shutil.copyfile(project, os.path.splitext(copy)[0] + ".kicad_pro")
+        done = subprocess.run(
+            [cli, "pcb", "export", kind, "--output", output, "--layers", layers, *options, copy],
+            capture_output=True,
+            text=True,
+            timeout=300,
+            stdin=subprocess.DEVNULL,
+            creationflags=windows_no_console_flags(),
+        )
+    if done.returncode:
+        raise RuntimeError((done.stderr or done.stdout or "kicad-cli failed").strip())
+
+
+def _layers_to_plot(board: Any, names: List[str]) -> List[Tuple[int, str]]:
+    """The named layers the board has, else all enabled ones, as (id, name)."""
+    if names:
+        found = [(board.GetLayerID(name), name) for name in names]
+        return [(layer, name) for layer, name in found if layer >= 0]
+    return [(layer, board.GetLayerName(layer)) for layer in board.GetEnabledLayers().Seq()]
+
+
 class ExportCommands:
     """Handles export-related KiCAD operations"""
 
-    def __init__(self, board: Optional[pcbnew.BOARD] = None):
+    def __init__(self, board: Optional[pcb.BOARD] = None):
         """Initialize with optional board instance"""
         self.board = board
 
@@ -72,42 +120,20 @@ class ExportCommands:
             output_dir = os.path.abspath(os.path.expanduser(output_dir))
             os.makedirs(output_dir, exist_ok=True)
 
-            # Create plot controller
-            plotter = pcbnew.PLOT_CONTROLLER(self.board)
-
-            # Set up plot options
-            plot_opts = plotter.GetPlotOptions()
-            plot_opts.SetOutputDirectory(output_dir)
-            plot_opts.SetFormat(pcbnew.PLOT_FORMAT_GERBER)
-            plot_opts.SetUseGerberProtelExtensions(use_protel_extensions)
-            plot_opts.SetUseAuxOrigin(use_aux_origin)
-            plot_opts.SetCreateGerberJobFile(generate_map_file)
-            plot_opts.SetSubtractMaskFromSilk(True)
-
-            # Each Gerber layer is its own file: PlotLayer() writes nothing
-            # unless a plot file was opened for it first.
-            def plot_gerber_layer(layer_id: int, layer_name: str) -> None:
-                plotter.SetLayer(layer_id)
-                plotter.OpenPlotfile(
-                    layer_name.replace(".", "_"), pcbnew.PLOT_FORMAT_GERBER, layer_name
-                )
-                plotter.PlotLayer()
-
-            # Plot specified layers or all copper layers
-            plotted_layers = []
-            if layers:
-                for layer_name in layers:
-                    layer_id = self.board.GetLayerID(layer_name)
-                    if layer_id >= 0:
-                        plot_gerber_layer(layer_id, layer_name)
-                        plotted_layers.append(layer_name)
+            if is_ipc(self.board):
+                chosen = _layers_to_plot(self.board, layers)
+                options = ["--subtract-soldermask"]
+                options += [] if use_protel_extensions else ["--no-protel-ext"]
+                options += ["--use-drill-file-origin"] if use_aux_origin else []
+                if chosen:
+                    _plot_with_cli(
+                        self.board, "gerbers", output_dir, [layer for layer, _ in chosen], options
+                    )
+                plotted_layers = [name for _, name in chosen]
             else:
-                for layer_id in range(pcbnew.PCB_LAYER_ID_COUNT):
-                    if self.board.IsLayerEnabled(layer_id):
-                        layer_name = self.board.GetLayerName(layer_id)
-                        plot_gerber_layer(layer_id, layer_name)
-                        plotted_layers.append(layer_name)
-            plotter.ClosePlot()
+                plotted_layers = self._plot_gerbers(
+                    output_dir, layers, use_protel_extensions, use_aux_origin, generate_map_file
+                )
 
             # Generate drill files if requested
             drill_files = []
@@ -183,6 +209,51 @@ class ExportCommands:
                 "errorDetails": str(e),
             }
 
+    def _plot_gerbers(
+        self,
+        output_dir: str,
+        layers: List[str],
+        use_protel_extensions: bool,
+        use_aux_origin: bool,
+        generate_map_file: bool,
+    ) -> List[str]:
+        """Plot through pcbnew (KiCad 9 and 10); return the names of the plotted layers."""
+        # Create plot controller
+        plotter = pcb.PLOT_CONTROLLER(self.board)
+
+        # Set up plot options
+        plot_opts = plotter.GetPlotOptions()
+        plot_opts.SetOutputDirectory(output_dir)
+        plot_opts.SetFormat(pcb.PLOT_FORMAT_GERBER)
+        plot_opts.SetUseGerberProtelExtensions(use_protel_extensions)
+        plot_opts.SetUseAuxOrigin(use_aux_origin)
+        plot_opts.SetCreateGerberJobFile(generate_map_file)
+        plot_opts.SetSubtractMaskFromSilk(True)
+
+        # Each Gerber layer is its own file: PlotLayer() writes nothing
+        # unless a plot file was opened for it first.
+        def plot_gerber_layer(layer_id: int, layer_name: str) -> None:
+            plotter.SetLayer(layer_id)
+            plotter.OpenPlotfile(layer_name.replace(".", "_"), pcb.PLOT_FORMAT_GERBER, layer_name)
+            plotter.PlotLayer()
+
+        # Plot specified layers or all copper layers
+        plotted_layers = []
+        if layers:
+            for layer_name in layers:
+                layer_id = self.board.GetLayerID(layer_name)
+                if layer_id >= 0:
+                    plot_gerber_layer(layer_id, layer_name)
+                    plotted_layers.append(layer_name)
+        else:
+            for layer_id in range(pcb.PCB_LAYER_ID_COUNT):
+                if self.board.IsLayerEnabled(layer_id):
+                    layer_name = self.board.GetLayerName(layer_id)
+                    plot_gerber_layer(layer_id, layer_name)
+                    plotted_layers.append(layer_name)
+        plotter.ClosePlot()
+        return plotted_layers
+
     def export_pdf(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Export PDF files"""
         try:
@@ -218,13 +289,38 @@ class ExportCommands:
             output_path = os.path.abspath(os.path.expanduser(output_path))
             os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
+            if is_ipc(self.board):
+                chosen = _layers_to_plot(self.board, layers)
+                if not chosen:
+                    return {
+                        "success": False,
+                        "message": "Failed to export PDF file",
+                        "errorDetails": "No layer was plotted",
+                    }
+                options = ["--mode-single"]
+                options += ["--include-border-title"] if frame_reference else []
+                options += ["--black-and-white"] if black_and_white else []
+                _plot_with_cli(
+                    self.board, "pdf", output_path, [layer for layer, _ in chosen], options
+                )
+                return {
+                    "success": True,
+                    "message": "Exported PDF file",
+                    "file": {
+                        "path": output_path,
+                        "requestedPath": output_path,
+                        "layers": [name for _, name in chosen],
+                        "pageSize": "board",  # kicad-cli takes the page size from the board
+                    },
+                }
+
             # Create plot controller
-            plotter = pcbnew.PLOT_CONTROLLER(self.board)
+            plotter = pcb.PLOT_CONTROLLER(self.board)
 
             # Set up plot options
             plot_opts = plotter.GetPlotOptions()
             plot_opts.SetOutputDirectory(os.path.dirname(output_path))
-            plot_opts.SetFormat(pcbnew.PLOT_FORMAT_PDF)
+            plot_opts.SetFormat(pcb.PLOT_FORMAT_PDF)
             plot_opts.SetPlotFrameRef(frame_reference)
             plot_opts.SetPlotValue(True)
             plot_opts.SetPlotReference(True)
@@ -251,7 +347,7 @@ class ExportCommands:
             # Note: For PDF, all layers are combined into a single file
             # KiCAD prepends the board filename to the plot file name
             base_name = os.path.splitext(os.path.basename(output_path))[0]
-            if not plotter.OpenPlotfile(base_name, pcbnew.PLOT_FORMAT_PDF, ""):
+            if not plotter.OpenPlotfile(base_name, pcb.PLOT_FORMAT_PDF, ""):
                 return {
                     "success": False,
                     "message": "Failed to export PDF file",
@@ -268,7 +364,7 @@ class ExportCommands:
                         if plotter.PlotLayer():
                             plotted_layers.append(layer_name)
             else:
-                for layer_id in range(pcbnew.PCB_LAYER_ID_COUNT):
+                for layer_id in range(pcb.PCB_LAYER_ID_COUNT):
                     if self.board.IsLayerEnabled(layer_id):
                         layer_name = self.board.GetLayerName(layer_id)
                         plotter.SetLayer(layer_id)
@@ -336,13 +432,37 @@ class ExportCommands:
             output_path = os.path.abspath(os.path.expanduser(output_path))
             os.makedirs(os.path.dirname(output_path), exist_ok=True)
 
+            if is_ipc(self.board):
+                chosen = _layers_to_plot(self.board, layers)
+                if not chosen:
+                    return {
+                        "success": False,
+                        "message": "Failed to export SVG file",
+                        "errorDetails": "No layer was plotted",
+                    }
+                options = ["--mode-single"]
+                options += ["--exclude-drawing-sheet"]
+                options += ["--black-and-white"] if black_and_white else []
+                _plot_with_cli(
+                    self.board, "svg", output_path, [layer for layer, _ in chosen], options
+                )
+                return {
+                    "success": True,
+                    "message": "Exported SVG file",
+                    "file": {
+                        "path": output_path,
+                        "requestedPath": output_path,
+                        "layers": [name for _, name in chosen],
+                    },
+                }
+
             # Create plot controller
-            plotter = pcbnew.PLOT_CONTROLLER(self.board)
+            plotter = pcb.PLOT_CONTROLLER(self.board)
 
             # Set up plot options
             plot_opts = plotter.GetPlotOptions()
             plot_opts.SetOutputDirectory(os.path.dirname(output_path))
-            plot_opts.SetFormat(pcbnew.PLOT_FORMAT_SVG)
+            plot_opts.SetFormat(pcb.PLOT_FORMAT_SVG)
             plot_opts.SetPlotValue(include_components)
             plot_opts.SetPlotReference(include_components)
             plot_opts.SetBlackAndWhite(black_and_white)
@@ -352,7 +472,7 @@ class ExportCommands:
             # (#467, the export_gerber bug of #455). All layers go into one
             # SVG, like export_pdf. KiCad prefixes the board name to the file.
             base_name = os.path.splitext(os.path.basename(output_path))[0]
-            if not plotter.OpenPlotfile(base_name, pcbnew.PLOT_FORMAT_SVG, ""):
+            if not plotter.OpenPlotfile(base_name, pcb.PLOT_FORMAT_SVG, ""):
                 return {
                     "success": False,
                     "message": "Failed to export SVG file",
@@ -368,7 +488,7 @@ class ExportCommands:
                         if plotter.PlotLayer():
                             plotted_layers.append(layer_name)
             else:
-                for layer_id in range(pcbnew.PCB_LAYER_ID_COUNT):
+                for layer_id in range(pcb.PCB_LAYER_ID_COUNT):
                     if self.board.IsLayerEnabled(layer_id):
                         layer_name = self.board.GetLayerName(layer_id)
                         plotter.SetLayer(layer_id)

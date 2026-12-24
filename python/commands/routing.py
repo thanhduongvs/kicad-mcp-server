@@ -2,6 +2,8 @@
 Routing-related command implementations for KiCAD interface
 """
 
+from __future__ import annotations
+
 import difflib
 import json
 import logging
@@ -15,9 +17,9 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import pcbnew
 from commands.layout_rules import is_kept, kept_refusal
 from commands.track_path import choose_path
+from kicad_api import pcb
 from utils.board_items import delete_board_item
 from utils.project_netclasses import load_project_net_classes, netclass_pattern_for_net
 from utils.subprocess_flags import windows_no_console_flags
@@ -651,7 +653,7 @@ def persist_net_color_to_project(
 class RoutingCommands:
     """Handles routing-related KiCAD operations"""
 
-    def __init__(self, board: Optional[pcbnew.BOARD] = None):
+    def __init__(self, board: Optional[pcb.BOARD] = None):
         """Initialize with optional board instance"""
         self.board = board
 
@@ -683,7 +685,7 @@ class RoutingCommands:
             if nets_map.has_key(name):
                 net = nets_map[name]
             else:
-                net = pcbnew.NETINFO_ITEM(self.board, name)
+                net = pcb.NETINFO_ITEM(self.board, name)
                 self.board.Add(net)
 
             # Set net class if provided — defensive against KiCad 6/7 vs KiCad 9/10 API.
@@ -841,7 +843,7 @@ class RoutingCommands:
             end_id = fp_end.GetLayer()
             start_layer = self.board.GetLayerName(start_id)
             end_layer = self.board.GetLayerName(end_id)
-            needs_via = {start_id, end_id} == {pcbnew.F_Cu, pcbnew.B_Cu}
+            needs_via = {start_id, end_id} == {pcb.F_Cu, pcb.B_Cu}
             # A drilled pad can be reached on either side, an SMD pad on one.
             through = [pad_is_drilled(p) for p in (start_pad, end_pad)]
             if needs_via and any(through):
@@ -1090,10 +1092,10 @@ class RoutingCommands:
         """Add one track per segment of a path given in mm."""
 
         def nm(p: Tuple[float, float]) -> Any:
-            return pcbnew.VECTOR2I(int(round(p[0] * 1000000)), int(round(p[1] * 1000000)))
+            return pcb.VECTOR2I(int(round(p[0] * 1000000)), int(round(p[1] * 1000000)))
 
         for p, q in zip(path, path[1:]):
-            track = pcbnew.PCB_TRACK(self.board)
+            track = pcb.PCB_TRACK(self.board)
             track.SetStart(nm(p))
             track.SetEnd(nm(q))
             track.SetLayer(layer_id)
@@ -1146,7 +1148,7 @@ class RoutingCommands:
             mid_point = self._get_point(mid)
             end_point = self._get_point(end)
 
-            arc = pcbnew.PCB_ARC(self.board)
+            arc = pcb.PCB_ARC(self.board)
             arc.SetStart(start_point)
             arc.SetMid(mid_point)
             arc.SetEnd(end_point)
@@ -1220,10 +1222,10 @@ class RoutingCommands:
                 net_obj = nets_map[net]
 
             # Create via
-            via = pcbnew.PCB_VIA(self.board)
+            via = pcb.PCB_VIA(self.board)
             x_nm = int(round(request["x_mm"] * 1e6))
             y_nm = int(round(request["y_mm"] * 1e6))
-            via.SetPosition(pcbnew.VECTOR2I(x_nm, y_nm))
+            via.SetPosition(pcb.VECTOR2I(x_nm, y_nm))
 
             # Set size and drill (default to board's current via settings)
             design_settings = self.board.GetDesignSettings()
@@ -1315,7 +1317,7 @@ class RoutingCommands:
                         continue
 
                     # Skip vias if not requested
-                    is_via = track.Type() == pcbnew.PCB_VIA_T
+                    is_via = track.Type() == pcb.PCB_VIA_T
                     if is_via and not include_vias:
                         continue
 
@@ -1383,7 +1385,7 @@ class RoutingCommands:
                 )  # mm, mil, or inch to nm
                 x_nm = int(position["x"] * scale)
                 y_nm = int(position["y"] * scale)
-                point = pcbnew.VECTOR2I(x_nm, y_nm)
+                point = pcb.VECTOR2I(x_nm, y_nm)
 
                 # Find closest track
                 closest_track = None
@@ -1463,7 +1465,7 @@ class RoutingCommands:
 
             tracks, vias = [], []
             for item in self.board.GetTracks():
-                if item.Type() == pcbnew.PCB_VIA_T:
+                if item.Type() == pcb.PCB_VIA_T:
                     vias.append(item.GetNetname())
                 else:  # straight tracks and arcs; GetLength() is the arc length for arcs
                     tracks.append((item.GetNetname(), item.GetLength() / 1_000_000))
@@ -1596,7 +1598,7 @@ class RoutingCommands:
             for track in list(self.board.Tracks()):
                 try:
                     # Check if it's a via
-                    is_via = track.Type() == pcbnew.PCB_VIA_T
+                    is_via = track.Type() == pcb.PCB_VIA_T
 
                     if is_via and not include_vias:
                         continue
@@ -1863,7 +1865,7 @@ class RoutingCommands:
                 )
                 x_nm = int(position["x"] * pos_scale)
                 y_nm = int(position["y"] * pos_scale)
-                point = pcbnew.VECTOR2I(x_nm, y_nm)
+                point = pcb.VECTOR2I(x_nm, y_nm)
 
                 # Find closest track
                 min_distance = float("inf")
@@ -1887,7 +1889,7 @@ class RoutingCommands:
                 return kept_refusal([str(track.GetNetname())])
 
             # Check if it's a via (some modifications don't apply)
-            is_via = track.Type() == pcbnew.PCB_VIA_T
+            is_via = track.Type() == pcb.PCB_VIA_T
             modifications = []
 
             # Apply modifications
@@ -2039,7 +2041,7 @@ class RoutingCommands:
             vias_to_copy = []
 
             for track in list(self.board.Tracks()):
-                is_via = track.Type() == pcbnew.PCB_VIA_T
+                is_via = track.Type() == pcb.PCB_VIA_T
 
                 if use_net_filter:
                     # Primary: net-based filter
@@ -2078,9 +2080,9 @@ class RoutingCommands:
                 end = track.GetEnd()
 
                 # Create new track
-                new_track = pcbnew.PCB_TRACK(self.board)
-                new_track.SetStart(pcbnew.VECTOR2I(start.x + offset_x, start.y + offset_y))
-                new_track.SetEnd(pcbnew.VECTOR2I(end.x + offset_x, end.y + offset_y))
+                new_track = pcb.PCB_TRACK(self.board)
+                new_track.SetStart(pcb.VECTOR2I(start.x + offset_x, start.y + offset_y))
+                new_track.SetEnd(pcb.VECTOR2I(end.x + offset_x, end.y + offset_y))
                 new_track.SetLayer(track.GetLayer())
 
                 # Set width (use override or original)
@@ -2099,8 +2101,8 @@ class RoutingCommands:
                 pos = via.GetPosition()
 
                 # Create new via
-                new_via = pcbnew.PCB_VIA(self.board)
-                new_via.SetPosition(pcbnew.VECTOR2I(pos.x + offset_x, pos.y + offset_y))
+                new_via = pcb.PCB_VIA(self.board)
+                new_via.SetPosition(pcb.VECTOR2I(pos.x + offset_x, pos.y + offset_y))
                 new_via.SetWidth(_via_front_width(via))
                 new_via.SetDrill(via.GetDrillValue())
                 new_via.SetViaType(via.GetViaType())
@@ -2195,7 +2197,7 @@ class RoutingCommands:
                         existing = None
 
                 if existing is None:
-                    netclass = pcbnew.NETCLASS(name)
+                    netclass = pcb.NETCLASS(name)
                     if hasattr(net_classes, "Add"):
                         net_classes.Add(netclass)
                     else:
@@ -2420,7 +2422,7 @@ class RoutingCommands:
                 }
 
             # Create zone
-            zone = pcbnew.ZONE(self.board)
+            zone = pcb.ZONE(self.board)
             zone.SetLayer(layer_id)
 
             # Set net if provided. An unknown name used to be ignored, which
@@ -2446,13 +2448,13 @@ class RoutingCommands:
             zone.SetMinThickness(int(min_width * scale))
 
             if pad_connection is not None:
-                zone.SetPadConnection(getattr(pcbnew, pad_connection_modes[pad_connection]))
+                zone.SetPadConnection(getattr(pcb, pad_connection_modes[pad_connection]))
 
             # Set fill type
             if fill_type == "hatched":
-                zone.SetFillMode(pcbnew.ZONE_FILL_MODE_HATCH_PATTERN)
+                zone.SetFillMode(pcb.ZONE_FILL_MODE_HATCH_PATTERN)
             else:
-                zone.SetFillMode(pcbnew.ZONE_FILL_MODE_POLYGONS)
+                zone.SetFillMode(pcb.ZONE_FILL_MODE_POLYGONS)
 
             # Create outline
             outline = zone.Outline()
@@ -2467,7 +2469,7 @@ class RoutingCommands:
                 )
                 x_nm = int(point["x"] * scale)
                 y_nm = int(point["y"] * scale)
-                outline.Append(pcbnew.VECTOR2I(x_nm, y_nm))  # Add point to outline
+                outline.Append(pcb.VECTOR2I(x_nm, y_nm))  # Add point to outline
 
             # Add zone to board
             self.board.Add(zone)
@@ -2636,7 +2638,7 @@ class RoutingCommands:
                 "errorDetails": str(e),
             }
 
-    def _get_point(self, point_spec: Dict[str, Any]) -> pcbnew.VECTOR2I:
+    def _get_point(self, point_spec: Dict[str, Any]) -> pcb.VECTOR2I:
         """Convert point specification to KiCAD point"""
         if "x" in point_spec and "y" in point_spec:
             scale = (
@@ -2646,7 +2648,7 @@ class RoutingCommands:
             )
             x_nm = int(point_spec["x"] * scale)
             y_nm = int(point_spec["y"] * scale)
-            return pcbnew.VECTOR2I(x_nm, y_nm)
+            return pcb.VECTOR2I(x_nm, y_nm)
         elif "pad" in point_spec and "componentRef" in point_spec:
             ref = point_spec["componentRef"]
             module = self.board.FindFootprintByReference(ref)
@@ -2681,17 +2683,17 @@ class RoutingCommands:
         if best is None:
             return point
         moved.append(best[2])
-        return pcbnew.VECTOR2I(best[1].x, best[1].y)
+        return pcb.VECTOR2I(best[1].x, best[1].y)
 
-    def _point_to_track_distance(self, point: pcbnew.VECTOR2I, track: pcbnew.PCB_TRACK) -> float:
+    def _point_to_track_distance(self, point: pcb.VECTOR2I, track: pcb.PCB_TRACK) -> float:
         """Calculate distance from point to track segment"""
         start = track.GetStart()
         end = track.GetEnd()
 
         # Vector from start to end
-        v = pcbnew.VECTOR2I(end.x - start.x, end.y - start.y)
+        v = pcb.VECTOR2I(end.x - start.x, end.y - start.y)
         # Vector from start to point
-        w = pcbnew.VECTOR2I(point.x - start.x, point.y - start.y)
+        w = pcb.VECTOR2I(point.x - start.x, point.y - start.y)
 
         # Length of track squared
         c1 = v.x * v.x + v.y * v.y
@@ -2707,10 +2709,10 @@ class RoutingCommands:
             return self._point_distance(point, end)
 
         # Point on line
-        proj = pcbnew.VECTOR2I(int(start.x + c2 * v.x), int(start.y + c2 * v.y))
+        proj = pcb.VECTOR2I(int(start.x + c2 * v.x), int(start.y + c2 * v.y))
         return self._point_distance(point, proj)
 
-    def _point_distance(self, p1: pcbnew.VECTOR2I, p2: pcbnew.VECTOR2I) -> float:
+    def _point_distance(self, p1: pcb.VECTOR2I, p2: pcb.VECTOR2I) -> float:
         """Calculate distance between two points"""
         dx = p1.x - p2.x
         dy = p1.y - p2.y
@@ -3012,7 +3014,7 @@ class RoutingCommands:
             return layers or [zone.GetLayer()]
 
         def in_any_gnd_zone(x_nm: int, y_nm: int) -> bool:
-            pt = pcbnew.VECTOR2I(x_nm, y_nm)
+            pt = pcb.VECTOR2I(x_nm, y_nm)
             for z in gnd_zones:
                 try:
                     if any(z.HitTestFilledArea(layer, pt, 0) for layer in zone_layers(z)):
@@ -3047,7 +3049,7 @@ class RoutingCommands:
                 continue
 
         def in_via_keepout(x_nm: int, y_nm: int) -> bool:
-            pt = pcbnew.VECTOR2I(x_nm, y_nm)
+            pt = pcb.VECTOR2I(x_nm, y_nm)
             for outline in via_keepouts:
                 try:
                     if outline.Collide(pt, via_radius_nm) is True:
@@ -3169,8 +3171,8 @@ class RoutingCommands:
             f_cu = self.board.GetLayerID("F.Cu")
             b_cu = self.board.GetLayerID("B.Cu")
             for cx, cy in placed_via_centres:
-                via = pcbnew.PCB_VIA(self.board)
-                via.SetPosition(pcbnew.VECTOR2I(cx, cy))
+                via = pcb.PCB_VIA(self.board)
+                via.SetPosition(pcb.VECTOR2I(cx, cy))
                 via.SetWidth(via_size_nm)
                 via.SetDrill(via_drill_nm)
                 via.SetLayerPair(f_cu, b_cu)
@@ -3243,7 +3245,7 @@ def _write_board_copy(board: Any, path: str) -> None:
     aSkipSettings is set, saves the project under the new name, which points the
     in-memory project at the temporary directory. The PCB_IO writer only writes.
     """
-    io_mgr = getattr(pcbnew, "PCB_IO_MGR", None) or getattr(pcbnew, "IO_MGR", None)  # 8+ / 7
+    io_mgr = getattr(pcb, "PCB_IO_MGR", None) or getattr(pcb, "IO_MGR", None)  # 8+ / 7
     if io_mgr is None:
         raise RuntimeError("this pcbnew has no PCB_IO_MGR to write a board copy")
     io_mgr.Save(io_mgr.KICAD_SEXP, path, board)
@@ -3548,7 +3550,7 @@ def _arc_polyline_points(track: Any) -> List[Tuple[int, int]]:
 def _board_outline_segments(board: Any) -> List[Tuple[int, int, int, int]]:
     """Edge.Cuts outline as straight segments in nm (arcs polygonised), or [] if unavailable."""
     try:
-        outline = pcbnew.SHAPE_POLY_SET()
+        outline = pcb.SHAPE_POLY_SET()
         try:
             # KiCad 9 and 10: (aOutlines, bool aInferOutlineIfNecessary, aErrorHandler=None, ...).
             ok = board.GetBoardPolygonOutlines(outline, False)

@@ -34,7 +34,7 @@ def test_create_project_returns_paths_without_mixed_separators():
     """
     cmds = ProjectCommands()
     with (
-        patch.object(_mod, "pcbnew", MagicMock()),
+        patch.object(_mod, "pcb", MagicMock()),
         patch("os.makedirs"),
         patch("os.path.exists", return_value=False),
         patch("builtins.open", mock_open()),
@@ -67,7 +67,7 @@ def test_create_project_fallback_schematic_uses_kicad10_header():
     cmds = ProjectCommands()
     m = mock_open()
     with (
-        patch.object(_mod, "pcbnew", MagicMock()),
+        patch.object(_mod, "pcb", MagicMock()),
         patch("os.makedirs"),
         patch("os.path.exists", return_value=False),
         patch("builtins.open", m),

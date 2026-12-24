@@ -54,7 +54,7 @@ def test_edit_component_through_handle_command_saves_the_board(tmp_path: Path) -
     iface = _make_iface(board)
     iface._record_board_signature()
 
-    with patch("kicad_interface.pcbnew") as mock_pcb:
+    with patch("kicad_interface.pcb") as mock_pcb:
         mock_pcb.SaveBoard.side_effect = lambda p, b: Path(p).write_text(
             "(kicad_pcb ; value changed)\n"
         )

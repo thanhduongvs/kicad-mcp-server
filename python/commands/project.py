@@ -2,15 +2,17 @@
 Project-related command implementations for KiCAD interface
 """
 
+from __future__ import annotations
+
 import json
 import logging
 import os
 import shutil
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
-import pcbnew  # type: ignore
 from commands.schematic_paper import PAPER_SIZES, normalize_paper, set_paper
+from kicad_api import pcb
 from utils.kicad_project import write_kicad_pro
 from utils.project_settings_guard import (
     preserve_project_settings,
@@ -74,9 +76,11 @@ def _copy_template_project_rules(template_board_path: str, project_path: str) ->
 class ProjectCommands:
     """Handles project-related KiCAD operations"""
 
-    def __init__(self, board: Optional[pcbnew.BOARD] = None):
+    def __init__(self, board: Optional[pcb.BOARD] = None):
         """Initialize with optional board instance"""
         self.board = board
+        # Set by the interface: path -> the board open in the KiCad editor, or None.
+        self.open_live: Optional[Callable[[str], Any]] = None
 
     def create_project(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Create a new KiCAD project"""
@@ -177,7 +181,7 @@ class ProjectCommands:
             template_path = os.path.expanduser(template) if template else None
             template_board = None
             if template_path and os.path.exists(template_path):
-                template_board = pcbnew.LoadBoard(template_path)
+                template_board = pcb.LoadBoard(template_path)
 
             def write_project_file() -> None:
                 write_kicad_pro(project_path, sheet_uuid=schematic_root_uuid)
@@ -193,11 +197,11 @@ class ProjectCommands:
             # back in KiCad's own format (with a placeholder top-level sheet
             # UUID), so the server's file is written again afterwards.
             board_path = project_path.replace(".kicad_pro", ".kicad_pcb")
-            if hasattr(pcbnew, "NewBoard"):
-                board = pcbnew.NewBoard(board_path)
+            if hasattr(pcb, "NewBoard"):
+                board = pcb.NewBoard(board_path)
                 write_project_file()
             else:
-                board = pcbnew.BOARD()
+                board = pcb.BOARD()
 
             # Set project properties
             board.GetTitleBlock().SetTitle(project_name)
@@ -229,7 +233,7 @@ class ProjectCommands:
             # Save the board, but not the project: aSkipSettings keeps KiCad from
             # rewriting the .kicad_pro written above with its own serialization.
             board.SetFileName(board_path)
-            pcbnew.SaveBoard(board_path, board, True)
+            pcb.SaveBoard(board_path, board, True)
 
             self.board = board
 
@@ -283,7 +287,10 @@ class ProjectCommands:
             # stale in-memory project model, dropping hand-edited
             # net_settings — snapshot and restore it verbatim if it changed.
             pro_snapshot = snapshot_project_file(board_path)
-            board = pcbnew.LoadBoard(board_path)
+            board = self.open_live(board_path) if self.open_live else None
+            if board is None:
+                pcb.use()
+                board = pcb.LoadBoard(board_path)
             restore_project_file_if_changed(board_path, pro_snapshot)
             self.board = board
 
@@ -343,7 +350,7 @@ class ProjectCommands:
             # settings from a possibly stale model — preserve .kicad_pro
             # net_settings around the write.
             with preserve_project_settings(save_filename):
-                saved = pcbnew.SaveBoard(save_filename, self.board)
+                saved = pcb.SaveBoard(save_filename, self.board)
             if saved is False:
                 return {
                     "success": False,

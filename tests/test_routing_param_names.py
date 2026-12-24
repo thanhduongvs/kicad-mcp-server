@@ -158,7 +158,7 @@ class _NetBoard:
 def new_net(monkeypatch):
     """Route NETINFO_ITEM construction to a recording fake."""
     net = _Net()
-    monkeypatch.setattr(routing_mod.pcbnew, "NETINFO_ITEM", lambda board, name: net)
+    monkeypatch.setattr(routing_mod.pcb, "NETINFO_ITEM", lambda board, name: net)
     return net
 
 
@@ -246,8 +246,8 @@ class _PairBoard:
 
 @pytest.fixture
 def pair_board(monkeypatch):
-    monkeypatch.setattr(routing_mod.pcbnew, "VECTOR2I", _Vec)
-    monkeypatch.setattr(routing_mod.pcbnew, "PCB_TRACK", _PairTrack)
+    monkeypatch.setattr(routing_mod.pcb, "VECTOR2I", _Vec)
+    monkeypatch.setattr(routing_mod.pcb, "PCB_TRACK", _PairTrack)
     return _PairBoard()
 
 
@@ -385,7 +385,7 @@ GND = object()
 def via_board(monkeypatch):
     # A namespace rather than attributes on the stub: add_via needs only these two.
     fake_pcbnew = SimpleNamespace(PCB_VIA=_Via, VECTOR2I=lambda x, y: _Vec(x, y))
-    monkeypatch.setattr(routing_mod, "pcbnew", fake_pcbnew)
+    monkeypatch.setattr(routing_mod, "pcb", fake_pcbnew)
     monkeypatch.setattr(routing_mod, "_via_front_width", lambda via: via.width)
     return _ViaBoard({"GND": GND})
 

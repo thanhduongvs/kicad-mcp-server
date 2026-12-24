@@ -135,7 +135,7 @@ def test_kicad_8_is_refused_by_version():
 def test_handler_refuses_on_kicad_8_before_touching_anything(tmp_path, monkeypatch):
     from commands import design_rules
 
-    monkeypatch.setattr(design_rules.pcbnew, "GetBuildVersion", lambda: "8.0.9")
+    monkeypatch.setattr(design_rules.pcb, "GetBuildVersion", lambda: "8.0.9")
     board_path = tmp_path / "v.kicad_pcb"
     board_path.write_text("(kicad_pcb)")
     r = design_rules.DesignRuleCommands().set_voltage_clearance_rules(

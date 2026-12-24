@@ -31,6 +31,8 @@ headless use inside an MCP server:
   * removed the hardcoded `sys.path.append('/usr/lib/python3/dist-packages')`
   * removed the pcbnew GUI `ActionPlugin` subclass + `.register()` call
     (it asserts `PgmOrNull()` when imported outside the pcbnew GUI)
+  * the board API comes from `kicad_api.pcb`, so it also runs without pcbnew
+    (KiCad 11); support for KiCad 5 and 6 is gone
   * guarded the trailing `Refresh()` so it is a no-op headless
 
 The placement algorithm (group_modules / pack / hier_place) is unchanged.
@@ -39,13 +41,7 @@ The placement algorithm (group_modules / pack / hier_place) is unchanged.
 import builtins
 from collections import defaultdict
 
-from pcbnew import *  # noqa: F401,F403  (Module/board API used unqualified, as upstream)
-
-try:
-    KICAD_VERSION = int(Version().split(".")[0])  # type: ignore[name-defined]
-except NameError:
-    # No version function, so assume this is KiCad 5.
-    KICAD_VERSION = 5
+from kicad_api import pcb
 
 # Extra spacing placed around bounding boxes of modules and groups of modules
 # to provide visual separation.
@@ -101,19 +97,19 @@ class Module(object):
     def tl_corner(self):
         """Return wxPoint containing the top-left corner of the module."""
         bb = self.bbox
-        return wxPoint(bb.GetLeft(), bb.GetTop())
+        return pcb.VECTOR2I(bb.GetLeft(), bb.GetTop())
 
     @property
     def br_corner(self):
         """Return wxPoint containing the bottom-right corner of the module."""
         bb = self.bbox
-        return wxPoint(bb.GetRight(), bb.GetBottom())
+        return pcb.VECTOR2I(bb.GetRight(), bb.GetBottom())
 
     @property
     def bl_corner(self):
         """Return wxPoint containing the bottom-left corner of the module."""
         bb = self.bbox
-        return wxPoint(bb.GetLeft(), bb.GetBottom())
+        return pcb.VECTOR2I(bb.GetLeft(), bb.GetBottom())
 
     @property
     def w(self):
@@ -142,10 +138,7 @@ class Module(object):
     def move(self, dx, dy):
         """Move a module by the given distance in the X and Y directions."""
         if not self.locked:
-            if KICAD_VERSION >= 7:
-                self.m.Move(VECTOR2I(dx, dy))
-            else:
-                self.m.Move(wxPoint(dx, dy))
+            self.m.Move(pcb.VECTOR2I(dx, dy))
 
     def set_bl_position(self, point):
         """Set the position of the module's bottom-left corner to the given (X,Y) coordinate."""
@@ -173,10 +166,7 @@ class ModuleGroup(list, Module):
     @property
     def bbox(self):
         """Return an EDA_RECT or BOX2I with the bounding box of the group of modules."""
-        try:
-            bbox = BOX2I()
-        except NameError:
-            bbox = EDA_RECT()
+        bbox = pcb.BOX2I()
         bbox.Move(self[0].center)
         for module in self:
             bbox.Merge(module.bbox)
@@ -293,7 +283,7 @@ def hier_place(brd=None):
     Remove overlaps of board parts while respecting their hierarchy.
     """
 
-    brd = brd or GetBoard()
+    brd = brd or pcb.GetBoard()
     try:
         modules = [Module(m) for m in brd.GetFootprints()]
     except AttributeError:
@@ -326,7 +316,7 @@ def hier_place(brd=None):
 
     # Refresh the GUI if one is attached; a no-op when running headless.
     try:
-        Refresh()
+        pcb.Refresh()
     except Exception:
         pass
 

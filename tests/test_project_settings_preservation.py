@@ -201,7 +201,7 @@ class TestOpenProjectRestore:
             _clobber_pro(pro_path)
             return object()
 
-        with patch("commands.project.pcbnew.LoadBoard", side_effect=destructive_load):
+        with patch("commands.project.pcb.LoadBoard", side_effect=destructive_load):
             result = commands.open_project({"filename": pro_path})
 
         assert result["success"], result
@@ -211,7 +211,7 @@ class TestOpenProjectRestore:
         board_path, pro_path = _make_project(tmp_path)
         commands = self._commands()
         mtime = os.path.getmtime(pro_path)
-        with patch("commands.project.pcbnew.LoadBoard", return_value=object()):
+        with patch("commands.project.pcb.LoadBoard", return_value=object()):
             result = commands.open_project({"filename": pro_path})
         assert result["success"], result
         assert os.path.getmtime(pro_path) == mtime

@@ -186,7 +186,25 @@ extra_path = sys.argv[1]
 if extra_path and extra_path not in sys.path:
     sys.path.insert(0, extra_path)
 
-import pcbnew
+try:
+    import pcbnew
+except ImportError:
+    # KiCad 11 has no pcbnew; the server works through kicad-cli and kicad-python there.
+    import shutil
+    import subprocess
+
+    cli = os.environ.get("KICAD_CLI") or shutil.which("kicad-cli")
+    version = cli and subprocess.run([cli, "version"], capture_output=True, text=True).stdout
+    if not version or int(version.strip().split(".")[0]) < 11:
+        raise
+    print(json.dumps({
+        "python_executable": sys.executable,
+        "python_version": sys.version.split()[0],
+        "pythonpath": sysconfig.get_path("purelib"),
+        "pcbnew_version": f"not needed, KiCad {version.strip()}",
+        "pcbnew_module": None,
+    }))
+    raise SystemExit
 
 spec = importlib.util.find_spec("pcbnew")
 if spec is None:
@@ -278,7 +296,7 @@ PCBNEW_MODULE="$($HELPER_PYTHON -c 'import json,sys; print(json.loads(sys.argv[1
 
 # Import in a fresh process with the exact PYTHONPATH written to the client
 # config: a successful discovery probe alone does not verify this environment.
-DEPENDENCY_ERRORS="$(PYTHONPATH="$PYTHONPATH_VALUE" "$KICAD_PYTHON" - <<'PY'
+DEPENDENCY_ERRORS="$(PYTHONPATH="$PYTHONPATH_VALUE" "$KICAD_PYTHON" - "$PCBNEW_MODULE" <<'PY'
 import contextlib
 import importlib
 import sys
@@ -298,6 +316,8 @@ requirements = {
     "requests": "requests",
     "dotenv": "python-dotenv",
 }
+if not sys.argv[1]:
+    del requirements["pcbnew"]  # KiCad 11
 errors = []
 for module, package in requirements.items():
     try:
@@ -351,7 +371,7 @@ show_detected() {
   echo "  Repo root:         $REPO_ROOT"
   echo "  Python executable: $PYTHON_EXE"
   echo "  Python version:    $PYTHON_VERSION"
-  echo "  pcbnew module:     $PCBNEW_MODULE"
+  echo "  pcbnew module:     ${PCBNEW_MODULE:-none (KiCad 11 or later)}"
   echo "  PYTHONPATH:        $PYTHONPATH_VALUE"
   echo "  Claude config:     $CLAUDE_CONFIG_PATH"
 }

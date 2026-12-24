@@ -26,8 +26,8 @@ NAMES = {F_CU: "top_layer", B_CU: "bottom_layer"}
 
 @pytest.fixture(autouse=True)
 def layer_constants(monkeypatch):
-    monkeypatch.setattr(routing_module.pcbnew, "F_Cu", F_CU, raising=False)
-    monkeypatch.setattr(routing_module.pcbnew, "B_Cu", B_CU, raising=False)
+    monkeypatch.setattr(routing_module.pcb, "F_Cu", F_CU, raising=False)
+    monkeypatch.setattr(routing_module.pcb, "B_Cu", B_CU, raising=False)
 
 
 def _footprint(ref, layer_id, x_nm):

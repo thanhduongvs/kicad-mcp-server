@@ -87,7 +87,7 @@ def _create_swig_backend() -> KiCADBackend:
 
         logger.info("Creating SWIG backend")
         logger.warning(
-            "SWIG backend is DEPRECATED and will be removed in KiCAD 10.0. "
+            "SWIG backend is DEPRECATED and is gone from KiCad 11. "
             "Please migrate to IPC backend."
         )
         return SWIGBackend()
@@ -167,9 +167,9 @@ def get_available_backends() -> dict:
 
     # Check SWIG
     try:
-        import pcbnew
+        from kicad_api import pcb_legacy
 
-        results["swig"] = {"available": True, "version": pcbnew.GetBuildVersion()}
+        results["swig"] = {"available": True, "version": pcb_legacy.module().GetBuildVersion()}
     except ImportError:
         results["swig"] = {"available": False, "version": None}
 

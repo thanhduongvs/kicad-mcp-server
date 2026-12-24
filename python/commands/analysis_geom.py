@@ -4,23 +4,23 @@ The helpers stay free of command routing so each query can be tested with a
 mocked board. Thickness and coordinates are nanometres (KiCad 6+ internal
 units) on both the SWIG and the IPC path.
 
-``pcbnew`` is optional: KiCad 11 has no SWIG bindings, and the IPC path of
-these queries must import without them. The SWIG-only helpers look the
-module up when called and fall back to KiCad 9/10 values without it.
+These queries must import without a board engine (``kicad_api.pcb``). The helpers
+that need one look it up when called and fall back to KiCad 9/10 values without it.
 """
 
-import importlib
 from typing import Any, Dict, Optional, Tuple
+
+from kicad_api import pcb
 
 NM_PER_MM = 1_000_000
 
 _UNIT_TO_MM = {"mm": 1.0, "mil": 0.0254, "inch": 25.4}
 
 
-def _pcbnew() -> Any:
-    """The SWIG ``pcbnew`` module, or None where KiCad has no SWIG bindings."""
+def _engine() -> Any:
+    """The board engine in use, or None where none is installed."""
     try:
-        return importlib.import_module("pcbnew")
+        return pcb.engine()
     except ImportError:
         return None
 
@@ -58,7 +58,7 @@ def nm_to_mm(value: Any) -> Optional[float]:
 
 def pcb_const(name: str, default: int) -> int:
     """Read a pcbnew integer constant, falling back without pcbnew or on a stub mock."""
-    value = getattr(_pcbnew(), name, default)
+    value = getattr(_engine(), name, default)
     parsed = as_int(value)
     return default if parsed is None else parsed
 
@@ -189,7 +189,7 @@ def is_via(item: Any) -> bool:
 
     Without pcbnew there are no SWIG items, so nothing is a SWIG via.
     """
-    marker = getattr(_pcbnew(), "PCB_VIA_T", None)
+    marker = getattr(_engine(), "PCB_VIA_T", None)
     if marker is None:
         return False
     try:

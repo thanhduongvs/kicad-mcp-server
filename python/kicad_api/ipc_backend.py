@@ -1158,7 +1158,7 @@ class IPCBoardAPI(BoardAPI):
 
     def _load_footprint_from_library(self, footprint_path: str) -> Any:
         """
-        Load a footprint from the library using pcbnew SWIG API.
+        Load a footprint from the library with the engine for files (``kicad_api.pcb``).
 
         The library is resolved through the same fp-lib-table parsing the SWIG
         path uses (``commands.library.LibraryManager``: the global table plus the
@@ -1171,13 +1171,15 @@ class IPCBoardAPI(BoardAPI):
             footprint_path: Either "Library:FootprintName" or just "FootprintName"
 
         Returns:
-            pcbnew.FOOTPRINT object or None if not found
+            FOOTPRINT object or None if not found
         """
         try:
-            import pcbnew
             from commands.library import LibraryManager
+            from kicad_api import pcb
+
+            files = pcb.file_engine()
         except ImportError:
-            logger.warning("pcbnew not available - cannot load footprints from library")
+            logger.warning("No engine for board files - cannot load footprints from library")
             return None
 
         try:
@@ -1188,7 +1190,7 @@ class IPCBoardAPI(BoardAPI):
                 logger.warning(f"Footprint '{footprint_path}' not found in any library")
                 return None
             library_path, fp_name = found
-            loaded_fp = pcbnew.FootprintLoad(library_path, fp_name)
+            loaded_fp = files.FootprintLoad(library_path, fp_name)
             if not loaded_fp:
                 logger.warning(f"FootprintLoad returned nothing for '{fp_name}' in {library_path}")
                 return None
@@ -1209,13 +1211,15 @@ class IPCBoardAPI(BoardAPI):
         value: str,
     ) -> bool:
         """
-        Place a loaded pcbnew footprint onto the board.
+        Place a footprint from ``_load_footprint_from_library`` on the board.
 
-        Uses SWIG to add the footprint, then notifies for IPC sync.
+        With KiCad 11 it goes straight to the editor. With KiCad 9 and 10 pcbnew adds it
+        to the board file, and the editor reloads that.
         """
         try:
-            import pcbnew
+            from kicad_api import pcb
 
+            files = pcb.file_engine()
             board = self._get_board()
 
             # The board file behind the live document. This used to call
@@ -1225,12 +1229,15 @@ class IPCBoardAPI(BoardAPI):
             # and from there to a placeholder footprint (#378).
             board_path = self._board_file_path()
 
-            if board_path and os.path.exists(board_path):
+            direct = pcb.default_engine() == "ipc"
+            if direct:
+                pcb_board = pcb.live_board(self._kicad, board_path or "")
+            elif board_path and os.path.exists(board_path):
                 # Load board via pcbnew
-                pcb_board = pcbnew.LoadBoard(board_path)
+                pcb_board = files.LoadBoard(board_path)
             else:
                 # Try to get from pcbnew directly
-                pcb_board = pcbnew.GetBoard()
+                pcb_board = files.GetBoard()
 
             if not pcb_board:
                 logger.error("Could not get pcbnew board instance")
@@ -1240,7 +1247,7 @@ class IPCBoardAPI(BoardAPI):
 
             # Set footprint position and properties
             scale = MM_TO_NM
-            loaded_fp.SetPosition(pcbnew.VECTOR2I(int(x * scale), int(y * scale)))
+            loaded_fp.SetPosition(files.VECTOR2I(int(x * scale), int(y * scale)))
             loaded_fp.SetOrientationDegrees(rotation)
 
             # Set reference if provided; otherwise keep the library's own
@@ -1259,15 +1266,18 @@ class IPCBoardAPI(BoardAPI):
             # Add to board
             pcb_board.Add(loaded_fp)
 
-            # Save the board so IPC can see the changes
-            with preserve_project_settings(board_path):
-                pcbnew.SaveBoard(board_path, pcb_board)
+            if direct:
+                pcb_board.flush(f"Place {reference}")
+            else:
+                # Save the board so IPC can see the changes
+                with preserve_project_settings(board_path):
+                    files.SaveBoard(board_path, pcb_board)
 
-            # Refresh IPC view
-            try:
-                board.revert()  # Reload from disk to sync IPC
-            except Exception as e:
-                logger.debug(f"Could not refresh IPC board: {e}")
+                # Refresh IPC view
+                try:
+                    board.revert()  # Reload from disk to sync IPC
+                except Exception as e:
+                    logger.debug(f"Could not refresh IPC board: {e}")
 
             self._notify(
                 "component_placed",

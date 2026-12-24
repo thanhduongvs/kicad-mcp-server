@@ -79,7 +79,9 @@ export function registerSymbolCreatorTools(server: McpServer, callKicadScript: F
   // ── create_symbol ────────────────────────────────────────────────────── //
   server.tool(
     "create_symbol",
-    "Create a new schematic symbol in a .kicad_sym library file (created if missing). " +
+    "Create a new schematic symbol in a .kicad_sym library file. Leave out libraryPath unless the " +
+      "user names another library: the symbol then goes into the user's own library " +
+      "(KICAD_SYMBOL_LIBRARY in the server's .env). " +
       "After creation, use register_symbol_library so KiCAD finds it. " +
       "Pin positions are where the wire connects; the symbol body is drawn between them.\n\n" +
       "Coordinate tips:\n" +
@@ -90,7 +92,13 @@ export function registerSymbolCreatorTools(server: McpServer, callKicadScript: F
       "- Pins on bottom: at.y = body_bottom - length, angle=90 (wire goes up)\n" +
       "- Standard pin length: 2.54 mm, standard grid: 2.54 mm",
     {
-      libraryPath: z.string().describe("Path to the .kicad_sym file (created if missing)"),
+      libraryPath: z
+        .string()
+        .optional()
+        .describe(
+          "Path to the .kicad_sym file (created if missing). " +
+            "Default: the library set in KICAD_SYMBOL_LIBRARY",
+        ),
       name: z.string().describe("Symbol name, e.g. 'TMC2209', 'MyOpAmp'"),
       referencePrefix: z
         .string()
@@ -125,7 +133,7 @@ export function registerSymbolCreatorTools(server: McpServer, callKicadScript: F
         .describe("Replace existing symbol with same name (default false)"),
     },
     async (args: {
-      libraryPath: string;
+      libraryPath?: string;
       name: string;
       referencePrefix?: string;
       description?: string;

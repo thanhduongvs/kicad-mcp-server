@@ -58,6 +58,14 @@ class _ModuleStub(MagicMock):
 
 _REAL_KICAD = os.environ.get("KICAD_USE_REAL_PCBNEW") == "1"
 
+# KICAD_TEST_ENGINE=ipc runs the real-KiCad tests on the IPC engine with a headless
+# KiCad 11 (set KICAD_CLI to its kicad-cli): their ``import pcbnew`` gets that engine.
+if _REAL_KICAD and os.environ.get("KICAD_TEST_ENGINE") == "ipc":
+    os.environ["KICAD_BACKEND"] = "ipc"
+    from kicad_api import pcb_ipc as _pcb_ipc
+
+    sys.modules["pcbnew"] = _pcb_ipc
+
 if _REAL_KICAD:
     # A mock that reaches a real SWIG call must fail, not hang. SWIG unwraps an argument by
     # following its ``this`` attribute until it finds a SWIG pointer; on a Mock every ``.this``

@@ -31,8 +31,8 @@ LAYER_IDS = {
 
 @pytest.fixture(autouse=True)
 def layer_constants(monkeypatch):
-    monkeypatch.setattr(component_module.pcbnew, "F_Cu", F_CU, raising=False)
-    monkeypatch.setattr(component_module.pcbnew, "B_Cu", B_CU, raising=False)
+    monkeypatch.setattr(component_module.pcb, "F_Cu", F_CU, raising=False)
+    monkeypatch.setattr(component_module.pcb, "B_Cu", B_CU, raising=False)
 
 
 def _commands(flipped: bool):

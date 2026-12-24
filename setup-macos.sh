@@ -153,6 +153,16 @@ try:
         result["pcbnew_version"] = pcbnew.GetBuildVersion()
 except Exception as e:
     result["pcbnew_error"] = repr(e)
+    # KiCad 11 has no pcbnew; the server works through kicad-cli and kicad-python there.
+    import os, shutil, subprocess
+    bundled = os.path.join(sys.executable.split("/Contents/")[0], "Contents/MacOS/kicad-cli")
+    cli = os.environ.get("KICAD_CLI") or (bundled if os.path.exists(bundled) else shutil.which("kicad-cli"))
+    try:
+        version = subprocess.run([cli, "version"], capture_output=True, text=True).stdout.strip()
+        if int(version.split(".")[0]) >= 11:
+            result["pcbnew_ok"], result["pcbnew_version"] = True, f"not needed, KiCad {version}"
+    except Exception:
+        pass
 print(json.dumps(result))
 PY
 )"

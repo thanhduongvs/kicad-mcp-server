@@ -28,10 +28,10 @@ class SWIGBackend(KiCADBackend):
 
     def __init__(self) -> None:
         self._connected = False
-        self._pcbnew = None
+        self._pcbnew: Any = None
         logger.warning(
             "⚠️ Using DEPRECATED SWIG backend. "
-            "This will be removed in KiCAD 10.0. "
+            "KiCad 11 no longer has it. "
             "Please migrate to IPC API."
         )
 
@@ -43,10 +43,10 @@ class SWIGBackend(KiCADBackend):
             True if pcbnew module available
         """
         try:
-            import pcbnew
+            from kicad_api import pcb_legacy
 
-            self._pcbnew = pcbnew
-            version = pcbnew.GetBuildVersion()
+            self._pcbnew = pcb_legacy.module()
+            version = self._pcbnew.GetBuildVersion()
             logger.info(f"✓ Connected to pcbnew (SWIG): {version}")
             self._connected = True
             return True

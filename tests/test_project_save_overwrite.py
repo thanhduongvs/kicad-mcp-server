@@ -60,7 +60,7 @@ def test_swig_save_as_overwrites_existing_destination_when_explicit(tmp_path, mo
     destination.write_text("(existing)")
     board = _Board(current)
     save_board = MagicMock()
-    monkeypatch.setattr(project_module.pcbnew, "SaveBoard", save_board)
+    monkeypatch.setattr(project_module.pcb, "SaveBoard", save_board)
     commands = ProjectCommands(board)
 
     result = commands.save_project({"filename": str(destination), "overwrite": True})
@@ -79,7 +79,7 @@ def test_swig_save_project_accepts_path_alias_for_new_destination(tmp_path, monk
     current.write_text("(current)")
     board = _Board(current)
     save_board = MagicMock()
-    monkeypatch.setattr(project_module.pcbnew, "SaveBoard", save_board)
+    monkeypatch.setattr(project_module.pcb, "SaveBoard", save_board)
     commands = ProjectCommands(board)
 
     result = commands.save_project({"path": str(destination)})
@@ -98,7 +98,7 @@ def test_swig_save_to_current_path_is_a_plain_save(tmp_path, monkeypatch):
     current.write_text("(current)")
     board = _Board(current)
     save_board = MagicMock()
-    monkeypatch.setattr(project_module.pcbnew, "SaveBoard", save_board)
+    monkeypatch.setattr(project_module.pcb, "SaveBoard", save_board)
     commands = ProjectCommands(board)
 
     result = commands.save_project({"filename": str(current)})
@@ -124,7 +124,7 @@ def test_swig_save_to_current_path_ignores_windows_case_folding(tmp_path, monkey
     current.write_text("(current)")
     board = _Board(current)
     save_board = MagicMock()
-    monkeypatch.setattr(project_module.pcbnew, "SaveBoard", save_board)
+    monkeypatch.setattr(project_module.pcb, "SaveBoard", save_board)
     monkeypatch.setattr(project_module.os.path, "normcase", lambda p: str(p).lower())
     commands = ProjectCommands(board)
 
@@ -154,7 +154,7 @@ def test_swig_save_through_symlinked_spelling_is_a_plain_save(tmp_path, monkeypa
 
     board = _Board(current)
     save_board = MagicMock()
-    monkeypatch.setattr(project_module.pcbnew, "SaveBoard", save_board)
+    monkeypatch.setattr(project_module.pcb, "SaveBoard", save_board)
     commands = ProjectCommands(board)
 
     result = commands.save_project({"filename": str(link_dir / "board.kicad_pcb")})
@@ -195,7 +195,7 @@ def test_failed_swig_save_as_does_not_change_board_identity(tmp_path, monkeypatc
     destination = tmp_path / "new.kicad_pcb"
     current.write_text("(current)")
     board = _Board(current)
-    monkeypatch.setattr(project_module.pcbnew, "SaveBoard", lambda path, board: False)
+    monkeypatch.setattr(project_module.pcb, "SaveBoard", lambda path, board: False)
     commands = ProjectCommands(board)
 
     result = commands.save_project({"filename": str(destination)})

@@ -20,12 +20,12 @@ import traceback
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
-import pcbnew
 import sexpdata
 from commands.library_schematic import LibraryManager as SchematicLibraryManager
 from commands.schematic import SchematicLoadError, SchematicManager
 from commands.schematic_paper import normalize_paper, set_paper
 from commands.wire_manager import WireManager
+from kicad_api import pcb
 from utils.board_items import clone_footprint
 from utils.interactive_schematic import reload_kicad_schematic
 from utils.kicad_cli import kicad_cli_not_found_message, resolve_kicad_cli
@@ -3434,7 +3434,7 @@ class SchematicHandlersMixin:
             added_nets = []
             for net_name in net_names:
                 if not nets_by_name.has_key(net_name):
-                    net_item = pcbnew.NETINFO_ITEM(board, net_name)
+                    net_item = pcb.NETINFO_ITEM(board, net_name)
                     board.Add(net_item)
                     added_nets.append(net_name)
 
@@ -3731,7 +3731,7 @@ class SchematicHandlersMixin:
         if not path:
             return False
         try:
-            fp.SetPath(pcbnew.KIID_PATH(path))
+            fp.SetPath(pcb.KIID_PATH(path))
         except Exception as exc:  # binding without KIID_PATH(str)
             logger.warning(f"could not set symbol path on {fp.GetReference()}: {exc}")
             return False
@@ -3800,7 +3800,7 @@ class SchematicHandlersMixin:
                 have_lib = str(fpid.GetLibNickname())
                 have_name = str(fpid.GetLibItemName())
                 if have_name == name and not have_lib:
-                    fp.SetFPID(pcbnew.LIB_ID(lib, name))
+                    fp.SetFPID(pcb.LIB_ID(lib, name))
                     changes.append(f"library '(none)' -> {lib!r}")
                 elif have_name != name or have_lib != lib:
                     footprint_changes.append(
@@ -3830,7 +3830,7 @@ class SchematicHandlersMixin:
                         field = next((f for f in fp.GetFields() if f.GetName() == name), None)
                         if field is not None:
                             field.SetVisible(False)
-                            field.SetLayer(pcbnew.B_Fab if fp.IsFlipped() else pcbnew.F_Fab)
+                            field.SetLayer(pcb.B_Fab if fp.IsFlipped() else pcb.F_Fab)
                     changes.append(f"field {name!r}")
                 except Exception as exc:  # binding differences across versions
                     logger.warning(f"could not set field {name!r} on {ref}: {exc}")
@@ -3883,7 +3883,7 @@ class SchematicHandlersMixin:
                 )
                 continue
             try:
-                proto = pcbnew.FootprintLoad(library_path, fp_name)
+                proto = pcb.FootprintLoad(library_path, fp_name)
             except Exception as exc:
                 failed.append(dict(change, reason=f"FootprintLoad failed: {exc}"))
                 continue
@@ -3891,7 +3891,7 @@ class SchematicHandlersMixin:
                 failed.append(dict(change, reason=f"footprint '{fp_name}' not in '{lib_name}'"))
                 continue
             new = clone_footprint(proto)
-            new.SetFPID(pcbnew.LIB_ID(lib_name, fp_name))
+            new.SetFPID(pcb.LIB_ID(lib_name, fp_name))
             new.SetReference(old.GetReference())
             new.SetValue(old.GetValue())
             for field in old.GetFields():
@@ -4034,7 +4034,7 @@ class SchematicHandlersMixin:
                 continue
             if isinstance(fp_path, str) and fp_path:
                 claimed_paths.add(fp_path.rstrip("/"))
-        board_only = getattr(pcbnew, "FP_BOARD_ONLY", 0)
+        board_only = getattr(pcb, "FP_BOARD_ONLY", 0)
         deleted: List[str] = []
         kept: List[Dict[str, str]] = []
         for fp in list(board.GetFootprints()):
@@ -4187,7 +4187,7 @@ class SchematicHandlersMixin:
             cache_key = (library_path, fp_name)
             try:
                 if cache_key not in proto_cache:
-                    proto_cache[cache_key] = pcbnew.FootprintLoad(library_path, fp_name)
+                    proto_cache[cache_key] = pcb.FootprintLoad(library_path, fp_name)
                 prototype = proto_cache[cache_key]
                 # Always clone, including the first use: the prototype must
                 # never be handed to board.Add(), or the cache would be left
@@ -4214,12 +4214,12 @@ class SchematicHandlersMixin:
             module.SetReference(ref)
             if comp["value"]:
                 module.SetValue(comp["value"])
-            module.SetFPID(pcbnew.LIB_ID(lib_name, fp_name))
+            module.SetFPID(pcb.LIB_ID(lib_name, fp_name))
             # Link to the symbol the way KiCad does, so later syncs, parity
             # checks and back-annotation find it by path, not by reference.
             self._set_symbol_link(module, comp)
             # Place at board origin; user / autoplacer can position from there.
-            module.SetPosition(pcbnew.VECTOR2I(0, 0))
+            module.SetPosition(pcb.VECTOR2I(0, 0))
 
             board.Add(module)
             existing_refs.add(ref)

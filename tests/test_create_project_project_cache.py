@@ -42,7 +42,7 @@ def _create(template_exists: bool, has_new_board: bool = True):
         return template_exists and str(path).endswith("tpl.kicad_pcb")
 
     with (
-        patch.object(_mod, "pcbnew", pcbnew),
+        patch.object(_mod, "pcb", pcbnew),
         patch.object(
             _mod, "write_kicad_pro", side_effect=lambda path, **k: calls.append(("write", path))
         ),

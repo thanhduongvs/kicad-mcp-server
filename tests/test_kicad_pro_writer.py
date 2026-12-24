@@ -98,7 +98,7 @@ class TestCreateProjectIntegration:
         )
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        mod.pcbnew = MagicMock()  # board creation/saving is not under test
+        mod.pcb = MagicMock()  # board creation/saving is not under test
 
         result = mod.ProjectCommands().create_project({"name": "EspDinIoT", "path": str(tmp_path)})
         assert result["success"] is True, result

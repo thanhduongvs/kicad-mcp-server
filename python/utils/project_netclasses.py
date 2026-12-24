@@ -150,7 +150,7 @@ def apply_net_classes_to_board(board: Any, settings: Dict[str, Any]) -> Dict[str
     May raise on a SWIG API mismatch (older KiCad builds); callers wrap this
     and degrade to a warning rather than failing the export.
     """
-    import pcbnew
+    from kicad_api import pcb
 
     net_settings = board.GetDesignSettings().m_NetSettings
 
@@ -161,10 +161,10 @@ def apply_net_classes_to_board(board: Any, settings: Dict[str, Any]) -> Dict[str
         if name == "Default":
             # The Default class already exists; update it in place so its
             # project-configured width/clearance reach the DSN's default rule.
-            default_updated = _apply_numeric_fields(pcbnew, net_settings.GetDefaultNetclass(), cls)
+            default_updated = _apply_numeric_fields(pcb, net_settings.GetDefaultNetclass(), cls)
             continue
-        netclass = pcbnew.NETCLASS(name)
-        _apply_numeric_fields(pcbnew, netclass, cls)
+        netclass = pcb.NETCLASS(name)  # type: ignore[misc]
+        _apply_numeric_fields(pcb, netclass, cls)
         priority = cls.get("priority")
         if isinstance(priority, int) and not isinstance(priority, bool):
             netclass.SetPriority(priority)

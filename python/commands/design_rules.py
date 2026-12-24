@@ -2,6 +2,8 @@
 Design rules command implementations for KiCAD interface
 """
 
+from __future__ import annotations
+
 import json
 import logging
 import math
@@ -9,7 +11,6 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import pcbnew
 from commands.routing import (
     persist_net_assignment_to_project,
     persist_netclass_to_project,
@@ -17,6 +18,7 @@ from commands.routing import (
     resolve_board_net_name,
     set_net_class_in_memory,
 )
+from kicad_api import pcb
 from utils.kicad_cli import kicad_cli_not_found_message, resolve_kicad_cli
 from utils.kicad_dru import (
     build_layer_constraint_rule,
@@ -32,7 +34,7 @@ logger = logging.getLogger("kicad_interface")
 class DesignRuleCommands:
     """Handles design rule checking and configuration"""
 
-    def __init__(self, board: Optional[pcbnew.BOARD] = None):
+    def __init__(self, board: Optional[pcb.BOARD] = None):
         """Initialize with optional board instance"""
         self.board = board
 
@@ -352,7 +354,7 @@ class DesignRuleCommands:
             # it drops a .kicad_dru it cannot parse as a whole: writing the
             # block there would silently switch off the user's own rules too.
             try:
-                build_version = pcbnew.GetBuildVersion()
+                build_version = pcb.GetBuildVersion()
             except Exception:
                 build_version = None
             unsupported = unsupported_kicad_message(build_version)

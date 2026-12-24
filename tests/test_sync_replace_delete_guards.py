@@ -95,7 +95,7 @@ def test_delete_never_removes_a_footprint_whose_symbol_uuid_is_in_the_netlist():
         _Footprint("R11", locked=True),
     ]
     board = _Board(fps)
-    with patch("commands.schematic_handlers.pcbnew", SimpleNamespace(FP_BOARD_ONLY=BOARD_ONLY)):
+    with patch("commands.schematic_handlers.pcb", SimpleNamespace(FP_BOARD_ONLY=BOARD_ONLY)):
         deleted, kept = _handlers()._delete_footprints_without_symbols(board, COMPONENTS)
     assert deleted == ["R10", "R9"]
     assert board.deleted == ["R9", "R10"]
@@ -115,7 +115,7 @@ def test_delete_removes_a_deleted_reused_sheet_instance():
     components = [c for c in COMPONENTS if c["reference"] != "U3"]
     fps = [_Footprint("U2", "/sheet-b/sym-u"), _Footprint("U3", "/sheet-c/sym-u")]
     board = _Board(fps)
-    with patch("commands.schematic_handlers.pcbnew", SimpleNamespace(FP_BOARD_ONLY=BOARD_ONLY)):
+    with patch("commands.schematic_handlers.pcb", SimpleNamespace(FP_BOARD_ONLY=BOARD_ONLY)):
         deleted, kept = _handlers()._delete_footprints_without_symbols(board, components)
     assert deleted == ["U3"]
     assert kept == []
@@ -131,7 +131,7 @@ def test_delete_keeps_a_stale_path_footprint_whose_symbol_is_unplaced():
     components = [{"reference": "U5", "path": "/sheet-new/sym-v"}]
     fps = [_Footprint("U4", "/sheet-old/sym-v")]
     board = _Board(fps)
-    with patch("commands.schematic_handlers.pcbnew", SimpleNamespace(FP_BOARD_ONLY=BOARD_ONLY)):
+    with patch("commands.schematic_handlers.pcb", SimpleNamespace(FP_BOARD_ONLY=BOARD_ONLY)):
         deleted, kept = _handlers()._delete_footprints_without_symbols(board, components)
     assert deleted == []
     assert kept == [

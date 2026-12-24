@@ -2,12 +2,14 @@
 Board outline command implementations for KiCAD interface
 """
 
+from __future__ import annotations
+
 import logging
 import math
 from typing import Any, Dict, Optional
 
-import pcbnew
 from commands.component import requested_position
+from kicad_api import pcb
 from utils.board_items import delete_board_item
 
 logger = logging.getLogger("kicad_interface")
@@ -20,7 +22,7 @@ TEXT_STYLES = ("normal", "italic", "bold")
 class BoardOutlineCommands:
     """Handles board outline operations"""
 
-    def __init__(self, board: Optional[pcbnew.BOARD] = None):
+    def __init__(self, board: Optional[pcb.BOARD] = None):
         """Initialize with optional board instance"""
         self.board = board
 
@@ -101,16 +103,12 @@ class BoardOutlineCommands:
                 center_y_nm = int(center_y * scale)
 
                 # Create rectangle
-                top_left = pcbnew.VECTOR2I(
-                    center_x_nm - width_nm // 2, center_y_nm - height_nm // 2
-                )
-                top_right = pcbnew.VECTOR2I(
-                    center_x_nm + width_nm // 2, center_y_nm - height_nm // 2
-                )
-                bottom_right = pcbnew.VECTOR2I(
+                top_left = pcb.VECTOR2I(center_x_nm - width_nm // 2, center_y_nm - height_nm // 2)
+                top_right = pcb.VECTOR2I(center_x_nm + width_nm // 2, center_y_nm - height_nm // 2)
+                bottom_right = pcb.VECTOR2I(
                     center_x_nm + width_nm // 2, center_y_nm + height_nm // 2
                 )
-                bottom_left = pcbnew.VECTOR2I(
+                bottom_left = pcb.VECTOR2I(
                     center_x_nm - width_nm // 2, center_y_nm + height_nm // 2
                 )
 
@@ -157,10 +155,10 @@ class BoardOutlineCommands:
                 radius_nm = int(radius * scale)
 
                 # Create circle
-                circle = pcbnew.PCB_SHAPE(self.board)
-                circle.SetShape(pcbnew.SHAPE_T_CIRCLE)
-                circle.SetCenter(pcbnew.VECTOR2I(center_x_nm, center_y_nm))
-                circle.SetEnd(pcbnew.VECTOR2I(center_x_nm + radius_nm, center_y_nm))
+                circle = pcb.PCB_SHAPE(self.board)
+                circle.SetShape(pcb.SHAPE_T_CIRCLE)
+                circle.SetCenter(pcb.VECTOR2I(center_x_nm, center_y_nm))
+                circle.SetEnd(pcb.VECTOR2I(center_x_nm + radius_nm, center_y_nm))
                 circle.SetLayer(edge_layer)
                 circle.SetWidth(0)  # Zero width for edge cuts
                 self.board.Add(circle)
@@ -178,7 +176,7 @@ class BoardOutlineCommands:
                 for point in points:
                     x_nm = int(point["x"] * scale)
                     y_nm = int(point["y"] * scale)
-                    polygon_points.append(pcbnew.VECTOR2I(x_nm, y_nm))
+                    polygon_points.append(pcb.VECTOR2I(x_nm, y_nm))
 
                 # Add lines for polygon
                 for i in range(len(polygon_points)):
@@ -351,7 +349,7 @@ class BoardOutlineCommands:
 
     @staticmethod
     def _vec_from_xy(data: Dict[str, Any], scale: float):
-        return pcbnew.VECTOR2I(int(float(data["x"]) * scale), int(float(data["y"]) * scale))
+        return pcb.VECTOR2I(int(float(data["x"]) * scale), int(float(data["y"]) * scale))
 
     def _item_uuid(self, item) -> str:
         for attr in ("m_Uuid", "GetUuid"):
@@ -461,7 +459,7 @@ class BoardOutlineCommands:
             while f"MH{next_num}" in existing_mh:
                 next_num += 1
 
-            module = pcbnew.FOOTPRINT(self.board)
+            module = pcb.FOOTPRINT(self.board)
             module.SetReference(f"MH{next_num}")
             module.SetValue(f"MountingHole_{diameter}mm")
 
@@ -476,25 +474,23 @@ class BoardOutlineCommands:
             else:
                 lib_name = "MountingHole"
                 fp_name = footprint_lib_id
-            module.SetFPID(pcbnew.LIB_ID(lib_name, fp_name))
+            module.SetFPID(pcb.LIB_ID(lib_name, fp_name))
 
             # Like every footprint in KiCad's MountingHole library, a hole is not
             # a part to buy or place: keep it out of the BOM and the position
             # (pick-and-place) files.
             module.SetAttributes(
-                module.GetAttributes()
-                | pcbnew.FP_EXCLUDE_FROM_BOM
-                | pcbnew.FP_EXCLUDE_FROM_POS_FILES
+                module.GetAttributes() | pcb.FP_EXCLUDE_FROM_BOM | pcb.FP_EXCLUDE_FROM_POS_FILES
             )
 
             # Create the pad for the hole
-            pad = pcbnew.PAD(module)
+            pad = pcb.PAD(module)
             pad.SetNumber(1)
-            pad.SetShape(pcbnew.PAD_SHAPE_CIRCLE)
-            pad.SetAttribute(pcbnew.PAD_ATTRIB_PTH if plated else pcbnew.PAD_ATTRIB_NPTH)
-            pad.SetSize(pcbnew.VECTOR2I(pad_diameter_nm, pad_diameter_nm))
-            pad.SetDrillSize(pcbnew.VECTOR2I(diameter_nm, diameter_nm))
-            pad.SetPosition(pcbnew.VECTOR2I(0, 0))  # Position relative to module
+            pad.SetShape(pcb.PAD_SHAPE_CIRCLE)
+            pad.SetAttribute(pcb.PAD_ATTRIB_PTH if plated else pcb.PAD_ATTRIB_NPTH)
+            pad.SetSize(pcb.VECTOR2I(pad_diameter_nm, pad_diameter_nm))
+            pad.SetDrillSize(pcb.VECTOR2I(diameter_nm, diameter_nm))
+            pad.SetPosition(pcb.VECTOR2I(0, 0))  # Position relative to module
 
             if not plated:
                 # NPTH must not include *.Cu in pad layers. The default LSET
@@ -502,15 +498,15 @@ class BoardOutlineCommands:
                 # padDiameter > diameter that produces phantom copper annular
                 # rings on every Cu layer, which trip clearance DRC against
                 # neighbouring nets.
-                mask_only = pcbnew.LSET()
-                mask_only.AddLayer(pcbnew.F_Mask)
-                mask_only.AddLayer(pcbnew.B_Mask)
+                mask_only = pcb.LSET()
+                mask_only.AddLayer(pcb.F_Mask)
+                mask_only.AddLayer(pcb.B_Mask)
                 pad.SetLayerSet(mask_only)
 
             module.Add(pad)
 
             # Position the mounting hole
-            module.SetPosition(pcbnew.VECTOR2I(x_nm, y_nm))
+            module.SetPosition(pcb.VECTOR2I(x_nm, y_nm))
 
             # Add to board
             self.board.Add(module)
@@ -596,17 +592,17 @@ class BoardOutlineCommands:
                 }
 
             # Create text
-            pcb_text = pcbnew.PCB_TEXT(self.board)
+            pcb_text = pcb.PCB_TEXT(self.board)
             pcb_text.SetText(text)
-            pcb_text.SetPosition(pcbnew.VECTOR2I(x_nm, y_nm))
+            pcb_text.SetPosition(pcb.VECTOR2I(x_nm, y_nm))
             pcb_text.SetLayer(layer_id)
-            pcb_text.SetTextSize(pcbnew.VECTOR2I(size_nm, size_nm))
+            pcb_text.SetTextSize(pcb.VECTOR2I(size_nm, size_nm))
             pcb_text.SetTextThickness(thickness_nm)
 
             # Set rotation angle - KiCAD 9.0 uses EDA_ANGLE
             try:
                 # Try KiCAD 9.0+ API (EDA_ANGLE)
-                angle = pcbnew.EDA_ANGLE(rotation, pcbnew.DEGREES_T)
+                angle = pcb.EDA_ANGLE(rotation, pcb.DEGREES_T)
                 pcb_text.SetTextAngle(angle)
             except (AttributeError, TypeError):
                 # Fall back to older API (decidegrees as integer)
@@ -642,10 +638,10 @@ class BoardOutlineCommands:
                 "errorDetails": str(e),
             }
 
-    def _add_edge_line(self, start: pcbnew.VECTOR2I, end: pcbnew.VECTOR2I, layer: int) -> None:
+    def _add_edge_line(self, start: pcb.VECTOR2I, end: pcb.VECTOR2I, layer: int) -> None:
         """Add a line to the edge cuts layer"""
-        line = pcbnew.PCB_SHAPE(self.board)
-        line.SetShape(pcbnew.SHAPE_T_SEGMENT)
+        line = pcb.PCB_SHAPE(self.board)
+        line.SetShape(pcb.SHAPE_T_SEGMENT)
         line.SetStart(start)
         line.SetEnd(end)
         line.SetLayer(layer)
@@ -664,12 +660,10 @@ class BoardOutlineCommands:
         """Add a rounded rectangle to the edge cuts layer"""
         if radius_nm <= 0:
             # If no radius, create regular rectangle
-            top_left = pcbnew.VECTOR2I(center_x_nm - width_nm // 2, center_y_nm - height_nm // 2)
-            top_right = pcbnew.VECTOR2I(center_x_nm + width_nm // 2, center_y_nm - height_nm // 2)
-            bottom_right = pcbnew.VECTOR2I(
-                center_x_nm + width_nm // 2, center_y_nm + height_nm // 2
-            )
-            bottom_left = pcbnew.VECTOR2I(center_x_nm - width_nm // 2, center_y_nm + height_nm // 2)
+            top_left = pcb.VECTOR2I(center_x_nm - width_nm // 2, center_y_nm - height_nm // 2)
+            top_right = pcb.VECTOR2I(center_x_nm + width_nm // 2, center_y_nm - height_nm // 2)
+            bottom_right = pcb.VECTOR2I(center_x_nm + width_nm // 2, center_y_nm + height_nm // 2)
+            bottom_left = pcb.VECTOR2I(center_x_nm - width_nm // 2, center_y_nm + height_nm // 2)
 
             self._add_edge_line(top_left, top_right, layer)
             self._add_edge_line(top_right, bottom_right, layer)
@@ -687,16 +681,16 @@ class BoardOutlineCommands:
             radius_nm = max_radius
 
         # Calculate corner centers
-        top_left_center = pcbnew.VECTOR2I(
+        top_left_center = pcb.VECTOR2I(
             center_x_nm - half_width + radius_nm, center_y_nm - half_height + radius_nm
         )
-        top_right_center = pcbnew.VECTOR2I(
+        top_right_center = pcb.VECTOR2I(
             center_x_nm + half_width - radius_nm, center_y_nm - half_height + radius_nm
         )
-        bottom_right_center = pcbnew.VECTOR2I(
+        bottom_right_center = pcb.VECTOR2I(
             center_x_nm + half_width - radius_nm, center_y_nm + half_height - radius_nm
         )
-        bottom_left_center = pcbnew.VECTOR2I(
+        bottom_left_center = pcb.VECTOR2I(
             center_x_nm - half_width + radius_nm, center_y_nm + half_height - radius_nm
         )
 
@@ -709,32 +703,32 @@ class BoardOutlineCommands:
         # Add lines for straight edges
         # Top edge
         self._add_edge_line(
-            pcbnew.VECTOR2I(top_left_center.x, top_left_center.y - radius_nm),
-            pcbnew.VECTOR2I(top_right_center.x, top_right_center.y - radius_nm),
+            pcb.VECTOR2I(top_left_center.x, top_left_center.y - radius_nm),
+            pcb.VECTOR2I(top_right_center.x, top_right_center.y - radius_nm),
             layer,
         )
         # Right edge
         self._add_edge_line(
-            pcbnew.VECTOR2I(top_right_center.x + radius_nm, top_right_center.y),
-            pcbnew.VECTOR2I(bottom_right_center.x + radius_nm, bottom_right_center.y),
+            pcb.VECTOR2I(top_right_center.x + radius_nm, top_right_center.y),
+            pcb.VECTOR2I(bottom_right_center.x + radius_nm, bottom_right_center.y),
             layer,
         )
         # Bottom edge
         self._add_edge_line(
-            pcbnew.VECTOR2I(bottom_right_center.x, bottom_right_center.y + radius_nm),
-            pcbnew.VECTOR2I(bottom_left_center.x, bottom_left_center.y + radius_nm),
+            pcb.VECTOR2I(bottom_right_center.x, bottom_right_center.y + radius_nm),
+            pcb.VECTOR2I(bottom_left_center.x, bottom_left_center.y + radius_nm),
             layer,
         )
         # Left edge
         self._add_edge_line(
-            pcbnew.VECTOR2I(bottom_left_center.x - radius_nm, bottom_left_center.y),
-            pcbnew.VECTOR2I(top_left_center.x - radius_nm, top_left_center.y),
+            pcb.VECTOR2I(bottom_left_center.x - radius_nm, bottom_left_center.y),
+            pcb.VECTOR2I(top_left_center.x - radius_nm, top_left_center.y),
             layer,
         )
 
     def _add_corner_arc(
         self,
-        center: pcbnew.VECTOR2I,
+        center: pcb.VECTOR2I,
         radius: int,
         start_angle: float,
         end_angle: float,
@@ -742,8 +736,8 @@ class BoardOutlineCommands:
     ) -> None:
         """Add an arc for a rounded corner"""
         # Create arc for corner
-        arc = pcbnew.PCB_SHAPE(self.board)
-        arc.SetShape(pcbnew.SHAPE_T_ARC)
+        arc = pcb.PCB_SHAPE(self.board)
+        arc.SetShape(pcb.SHAPE_T_ARC)
         arc.SetCenter(center)
 
         # Calculate start and end points
@@ -752,8 +746,8 @@ class BoardOutlineCommands:
         end_x = center.x + int(radius * math.cos(math.radians(end_angle)))
         end_y = center.y + int(radius * math.sin(math.radians(end_angle)))
 
-        arc.SetStart(pcbnew.VECTOR2I(start_x, start_y))
-        arc.SetEnd(pcbnew.VECTOR2I(end_x, end_y))
+        arc.SetStart(pcb.VECTOR2I(start_x, start_y))
+        arc.SetEnd(pcb.VECTOR2I(end_x, end_y))
         arc.SetLayer(layer)
         arc.SetWidth(0)  # Zero width for edge cuts
         self.board.Add(arc)

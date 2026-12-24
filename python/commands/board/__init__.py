@@ -2,10 +2,12 @@
 Board-related command implementations for KiCAD interface
 """
 
+from __future__ import annotations
+
 import logging
 from typing import Any, Dict, Optional
 
-import pcbnew
+from kicad_api import pcb
 
 from .layers import BoardLayerCommands
 from .outline import BoardOutlineCommands
@@ -20,7 +22,7 @@ logger = logging.getLogger("kicad_interface")
 class BoardCommands:
     """Handles board-related KiCAD operations"""
 
-    def __init__(self, board: Optional[pcbnew.BOARD] = None):
+    def __init__(self, board: Optional[pcb.BOARD] = None):
         """Initialize with optional board instance"""
         self.board = board
 

@@ -126,7 +126,7 @@ def test_auto_save_with_matching_signature_proceeds(iface, board_file):
         # Simulate pcbnew rewriting the file
         Path(path).write_text("(kicad_pcb (version 1) (generator test) ; saved)\n")
 
-    with patch("kicad_interface.pcbnew") as mock_pcb:
+    with patch("kicad_interface.pcb") as mock_pcb:
         mock_pcb.SaveBoard.side_effect = fake_save
         result = iface._auto_save_board()
 
@@ -147,7 +147,7 @@ def test_auto_save_creates_backup_before_writing(iface, board_file):
     def fake_save(path, board):
         Path(path).write_text("(kicad_pcb ; overwritten)\n")
 
-    with patch("kicad_interface.pcbnew") as mock_pcb:
+    with patch("kicad_interface.pcb") as mock_pcb:
         mock_pcb.SaveBoard.side_effect = fake_save
         result = iface._auto_save_board()
 
@@ -176,7 +176,7 @@ def test_auto_save_refuses_when_disk_changed_externally(iface, board_file):
     time.sleep(0.01)
     board_file.write_text("(kicad_pcb ; changed by someone else)\n")
 
-    with patch("kicad_interface.pcbnew") as mock_pcb:
+    with patch("kicad_interface.pcb") as mock_pcb:
         result = iface._auto_save_board()
         assert mock_pcb.SaveBoard.call_count == 0  # MUST NOT save
 
@@ -194,7 +194,7 @@ def test_auto_save_first_save_with_no_recorded_signature_proceeds(iface, board_f
     iface.board = _fake_board(str(board_file))
     iface._board_disk_signature = None  # explicit: nothing recorded yet
 
-    with patch("kicad_interface.pcbnew") as mock_pcb:
+    with patch("kicad_interface.pcb") as mock_pcb:
         mock_pcb.SaveBoard.side_effect = lambda p, b: Path(p).write_text("first\n")
         result = iface._auto_save_board()
 
@@ -225,7 +225,7 @@ def test_auto_save_proceeds_when_only_mtime_changed_via_touch(iface, board_file)
         save_calls.append((path, board))
         Path(path).write_text("(kicad_pcb ; saved by mcp)\n")
 
-    with patch("kicad_interface.pcbnew") as mock_pcb:
+    with patch("kicad_interface.pcb") as mock_pcb:
         mock_pcb.SaveBoard.side_effect = fake_save
         result = iface._auto_save_board()
 
@@ -255,7 +255,7 @@ def test_auto_save_refuses_when_content_differs_even_at_same_mtime(iface, board_
     board_file.write_text("(kicad_pcb ; secretly different content)\n")
     os.utime(board_file, ns=(expected[0], expected[0]))
 
-    with patch("kicad_interface.pcbnew") as mock_pcb:
+    with patch("kicad_interface.pcb") as mock_pcb:
         result = iface._auto_save_board()
         assert mock_pcb.SaveBoard.call_count == 0
 
@@ -275,7 +275,7 @@ def test_auto_save_refuses_message_mentions_contents_not_mtime(iface, board_file
     time.sleep(0.01)
     board_file.write_text("(kicad_pcb ; changed by someone else)\n")
 
-    with patch("kicad_interface.pcbnew"):
+    with patch("kicad_interface.pcb"):
         result = iface._auto_save_board()
 
     assert result["saved"] is False
@@ -312,7 +312,7 @@ def test_backup_pruning_keeps_only_n_most_recent(iface, board_file):
     def fake_save(path, board):
         Path(path).write_text(f"(kicad_pcb ; save at {time.time_ns()})\n")
 
-    with patch("kicad_interface.pcbnew") as mock_pcb:
+    with patch("kicad_interface.pcb") as mock_pcb:
         mock_pcb.SaveBoard.side_effect = fake_save
         for _ in range(7):
             iface._record_board_signature()

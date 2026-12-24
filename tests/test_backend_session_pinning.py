@@ -264,9 +264,9 @@ class TestSessionTransitions:
         iface._handle_sync_schematic_to_board = lambda params: {"success": True}
 
         created_board = _CreatableFakeBoard()
-        monkeypatch.setattr(kicad_interface.pcbnew, "BOARD", lambda: created_board)
+        monkeypatch.setattr(kicad_interface.pcb, "BOARD", lambda: created_board)
         monkeypatch.setattr(
-            kicad_interface.pcbnew,
+            kicad_interface.pcb,
             "SaveBoard",
             lambda path, board: Path(path).write_text("(kicad_pcb)"),
         )
@@ -724,7 +724,7 @@ class TestIpcSaveBoardRefreshesSwigCopy:
         assert result["_backend"] == "ipc"
 
         # The next SWIG-path mutation auto-saves the SWIG copy over the file.
-        with patch("kicad_interface.pcbnew") as mock_pcb:
+        with patch("kicad_interface.pcb") as mock_pcb:
             mock_pcb.SaveBoard.side_effect = lambda path, board: Path(path).write_text(
                 board.content
             )

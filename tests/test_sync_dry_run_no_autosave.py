@@ -66,9 +66,9 @@ def project(tmp_path: Path):
 def _run(iface: Any, params: dict) -> tuple:
     """handle_command with pcbnew stubbed; returns (result, SaveBoard mock)."""
     with (
-        patch("commands.schematic_handlers.pcbnew"),
+        patch("commands.schematic_handlers.pcb"),
         patch("commands.schematic_handlers.preserve_project_settings", lambda p: nullcontext()),
-        patch("kicad_interface.pcbnew") as mock_pcb,
+        patch("kicad_interface.pcb") as mock_pcb,
     ):
         # The auto-save writes the loaded board, unsaved edits included.
         mock_pcb.SaveBoard.side_effect = lambda p, b: Path(p).write_text(

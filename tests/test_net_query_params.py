@@ -67,7 +67,7 @@ TRACK = object()  # never equal to pcbnew.PCB_VIA_T
 
 @pytest.fixture
 def nets_board():
-    via = routing_mod.pcbnew.PCB_VIA_T
+    via = routing_mod.pcb.PCB_VIA_T
     board = MagicMock()
     board.GetNetInfo.return_value = _NetInfo([_Net("", 0), _Net("GND", 1), _Net("VBUS", 2)])
     board.GetTracks.return_value = [

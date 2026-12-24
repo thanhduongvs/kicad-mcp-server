@@ -32,6 +32,8 @@ pytestmark = [
 def require_real_pcbnew() -> None:
     if os.environ.get("KICAD_USE_REAL_PCBNEW") != "1":
         pytest.skip("real pcbnew netclass pattern test requires KICAD_USE_REAL_PCBNEW=1")
+    if os.environ.get("KICAD_TEST_ENGINE") == "ipc":
+        pytest.skip("net classes come from the project file there; see test_ipc_engine.py")
 
 
 # (net the tool assigns, class it goes to, names that must NOT land in that class)

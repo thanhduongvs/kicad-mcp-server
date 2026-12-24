@@ -556,13 +556,13 @@ def _board_layer_names(board, names: Iterable[Any]) -> List[str]:
     with F.Cu renamed to ``Top``, ``"F.Cu"`` must restrict ``Top``, not silently nothing.
     Raises ValueError for a name that is not an enabled copper layer of the board.
     """
-    import pcbnew
+    from kicad_api import pcb
 
     enabled = [board.GetLayerName(lid) for lid in board.GetEnabledLayers().CuStack()]
     out: List[str] = []
     for name in names:
         lid = board.GetLayerID(str(name))
-        board_name = board.GetLayerName(lid) if lid >= 0 and pcbnew.IsCopperLayer(lid) else None
+        board_name = board.GetLayerName(lid) if lid >= 0 and pcb.IsCopperLayer(lid) else None
         if board_name is None or board_name not in enabled:
             raise ValueError(
                 f"{name!r} is not a copper layer of this board (its copper layers: {enabled})"
@@ -1538,7 +1538,9 @@ class FreeroutingCommands:
         ``-mp`` values typically gets the count to zero.
         """
         try:
-            import pcbnew
+            from kicad_api import pcb
+
+            pcb.engine()
         except ImportError:
             return {
                 "success": False,
@@ -1688,7 +1690,7 @@ class FreeroutingCommands:
         use_docker: bool,
     ) -> Dict[str, Any]:
         """Body of autoroute, running against a staged artifact directory."""
-        import pcbnew
+        from kicad_api import pcb
 
         # Apply the project's net classes so the DSN carries per-class
         # width/clearance rules instead of routing everything at Default (#302)
@@ -1699,7 +1701,7 @@ class FreeroutingCommands:
         # Step 1: Export DSN (once, regardless of attempt count)
         logger.info(f"Exporting DSN to {dsn_path}")
         try:
-            result = pcbnew.ExportSpecctraDSN(self.board, dsn_path)
+            result = pcb.ExportSpecctraDSN(self.board, dsn_path)
             if not _api_ok(result):
                 return {
                     "success": False,
@@ -2011,7 +2013,7 @@ class FreeroutingCommands:
             kept = _lock_tracks_of_nets(self.board, self._nets_left_out or [])
             vias_before = _via_ids(self.board)
             try:
-                result = pcbnew.ImportSpecctraSES(self.board, import_copy)
+                result = pcb.ImportSpecctraSES(self.board, import_copy)
             finally:
                 if kept:
                     _restore_lock_states(kept)
@@ -2024,7 +2026,7 @@ class FreeroutingCommands:
                     "elapsed_seconds": elapsed,
                     "attempts": attempt_results,
                 }
-            via_drills = _restore_via_drills(self.board, routed, vias_before, pcbnew)
+            via_drills = _restore_via_drills(self.board, routed, vias_before, pcb)
             if via_drills["count"]:
                 logger.info(f"Restored the padstack drill of {via_drills['count']} imported via(s)")
         except Exception as e:
@@ -2100,7 +2102,9 @@ class FreeroutingCommands:
     def export_dsn(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Export the board to Specctra DSN format only."""
         try:
-            import pcbnew
+            from kicad_api import pcb
+
+            pcb.engine()
         except ImportError:
             return {
                 "success": False,
@@ -2136,7 +2140,7 @@ class FreeroutingCommands:
 
         added_keepouts = 0
         try:
-            result = pcbnew.ExportSpecctraDSN(self.board, output_path)
+            result = pcb.ExportSpecctraDSN(self.board, output_path)
             if not _api_ok(result):
                 return {
                     "success": False,
@@ -2184,7 +2188,9 @@ class FreeroutingCommands:
     def import_ses(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Import a Specctra SES file into the board."""
         try:
-            import pcbnew
+            from kicad_api import pcb
+
+            pcb.engine()
         except ImportError:
             return {
                 "success": False,
@@ -2259,7 +2265,7 @@ class FreeroutingCommands:
         via_drills: Dict[str, Any] = {"count": 0, "changes": {}}
         try:
             vias_before = _via_ids(self.board)
-            result = pcbnew.ImportSpecctraSES(self.board, import_path)
+            result = pcb.ImportSpecctraSES(self.board, import_path)
             if not _api_ok(result):
                 return {
                     "success": False,
@@ -2267,7 +2273,7 @@ class FreeroutingCommands:
                     "errorDetails": f"ImportSpecctraSES returned: {result}. {_TRACKS_CLEARED_NOTE}",
                 }
             with open(import_path, "r", encoding="utf-8", errors="replace") as fh:
-                via_drills = _restore_via_drills(self.board, fh.read(), vias_before, pcbnew)
+                via_drills = _restore_via_drills(self.board, fh.read(), vias_before, pcb)
         except Exception as e:
             return {
                 "success": False,
